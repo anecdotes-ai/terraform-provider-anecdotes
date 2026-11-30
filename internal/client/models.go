@@ -957,3 +957,50 @@ func (s PlaybookStepUpdate) MarshalJSON() ([]byte, error) {
 
 	return json.Marshal(fields)
 }
+
+// EvidenceView is a saved, filtered view of one evidence. Its id is itself an
+// evidence id, so a view can be linked to a requirement like any evidence.
+//
+// FilterAQL and FilterAQLExt are raw JSON: the platform reports an unset filter
+// as null, and their shape is owned by the platform. At most one is set.
+type EvidenceView struct {
+	ViewID                     string          `json:"view_id"`
+	ViewName                   string          `json:"view_name"`
+	Description                string          `json:"description"`
+	EvidenceParentID           string          `json:"evidence_parent_id"`
+	FilterAQL                  json.RawMessage `json:"filter_aql"`
+	FilterAQLExt               json.RawMessage `json:"filter_aql_ext"`
+	RuleIDs                    []string        `json:"rule_ids"`
+	RulesColumnsIDs            []string        `json:"rules_columns_ids"`
+	ExcludedServiceInstanceIDs []string        `json:"excluded_service_instance_ids"`
+}
+
+// EvidenceViewCreateRequest is the request body for creating an evidence view.
+// The description is sent as view_description but read back as description.
+type EvidenceViewCreateRequest struct {
+	ViewName                   string          `json:"view_name"`
+	EvidenceParentID           string          `json:"evidence_parent_id"`
+	ViewDescription            string          `json:"view_description,omitempty"`
+	FilterAQL                  json.RawMessage `json:"filter_aql,omitempty"`
+	FilterAQLExt               json.RawMessage `json:"filter_aql_ext,omitempty"`
+	RuleIDs                    []string        `json:"rule_ids,omitempty"`
+	RulesColumnsIDs            []string        `json:"rules_columns_ids,omitempty"`
+	ExcludedServiceInstanceIDs []string        `json:"excluded_service_instance_ids,omitempty"`
+}
+
+// EvidenceViewUpdateRequest is the request body for updating an evidence view.
+// The update is a partial one: an omitted field is left as it is and an
+// explicit null is ignored, so a field is cleared by sending an empty value
+// ("" for the description, {} for a filter, [] for a list). The name,
+// description and lists are sent on every update. At most one filter field may
+// be set: setting either one replaces whichever filter the view held, and
+// sending both is rejected, so the caller sets only the one it means.
+type EvidenceViewUpdateRequest struct {
+	ViewName                   string          `json:"view_name"`
+	ViewDescription            string          `json:"view_description"`
+	FilterAQL                  json.RawMessage `json:"filter_aql,omitempty"`
+	FilterAQLExt               json.RawMessage `json:"filter_aql_ext,omitempty"`
+	RuleIDs                    []string        `json:"rule_ids"`
+	RulesColumnsIDs            []string        `json:"rules_columns_ids"`
+	ExcludedServiceInstanceIDs []string        `json:"excluded_service_instance_ids"`
+}

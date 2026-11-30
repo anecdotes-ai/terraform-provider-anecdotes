@@ -5,6 +5,7 @@ package provider
 
 import (
 	"context"
+	"sort"
 
 	"github.com/anecdotes-ai/terraform-provider-anecdotes/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -109,4 +110,29 @@ func stringOrNull(v string) types.String {
 		return types.StringNull()
 	}
 	return types.StringValue(v)
+}
+
+// orEmpty returns a non-nil slice, so it marshals to [] rather than null.
+func orEmpty(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
+// sameStringSet reports whether two slices hold the same strings, ignoring order.
+func sameStringSet(a, b []string) bool {
+	left := append([]string(nil), a...)
+	right := append([]string(nil), b...)
+	sort.Strings(left)
+	sort.Strings(right)
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
 }
