@@ -1988,3 +1988,85 @@ func (c *AnecdotesClient) ListPlaybookActionLibrary(ctx context.Context) ([]Play
 
 	return actions, nil
 }
+
+// evidenceViewPath is the collection endpoint for evidence views.
+const evidenceViewPath = "/evidence/v1/evidence_view"
+
+// GetEvidenceView returns one evidence view by id.
+func (c *AnecdotesClient) GetEvidenceView(ctx context.Context, viewID string) (*EvidenceView, error) {
+	respBody, err := c.doRequest(ctx, "GET", evidenceViewPath+"/"+viewID, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var view EvidenceView
+	if err := json.Unmarshal(respBody, &view); err != nil {
+		return nil, fmt.Errorf("failed to parse evidence view response: %w", err)
+	}
+	if view.ViewID == "" {
+		return nil, fmt.Errorf("evidence view not found: %s: %w", viewID, ErrNotFound)
+	}
+
+	return &view, nil
+}
+
+// ListEvidenceViews returns the views of one parent evidence.
+func (c *AnecdotesClient) ListEvidenceViews(ctx context.Context, parentEvidenceID string) ([]EvidenceView, error) {
+	respBody, err := c.doRequest(ctx, "GET", evidenceViewPath+"/views_for_evidence/"+parentEvidenceID, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var views []EvidenceView
+	if err := json.Unmarshal(respBody, &views); err != nil {
+		return nil, fmt.Errorf("failed to parse evidence views response for evidence %s: %w", parentEvidenceID, err)
+	}
+
+	return views, nil
+}
+
+// CreateEvidenceView creates an evidence view beneath a parent evidence.
+func (c *AnecdotesClient) CreateEvidenceView(ctx context.Context, view *EvidenceViewCreateRequest) (*EvidenceView, error) {
+	respBody, err := c.doRequest(ctx, "POST", evidenceViewPath, view)
+	if err != nil {
+		return nil, err
+	}
+
+	var created EvidenceView
+	if err := json.Unmarshal(respBody, &created); err != nil {
+		return nil, fmt.Errorf("failed to parse evidence view create response: %w", err)
+	}
+	if created.ViewID == "" {
+		return nil, fmt.Errorf("evidence view create response carried no view id")
+	}
+
+	return &created, nil
+}
+
+// UpdateEvidenceView updates an evidence view and returns it as stored, read
+// back after the PATCH rather than taken from its response.
+func (c *AnecdotesClient) UpdateEvidenceView(ctx context.Context, viewID string, view *EvidenceViewUpdateRequest) (*EvidenceView, error) {
+	defer c.parentLocks.lock("evidence_view:" + viewID)()
+
+	if _, err := c.doRequest(ctx, "PATCH", evidenceViewPath+"/"+viewID, view); err != nil {
+		return nil, err
+	}
+
+	return c.GetEvidenceView(ctx, viewID)
+}
+
+// DeleteEvidenceView deletes an evidence view. A requirement that still lists
+// the view keeps listing its id afterwards, so unlink it first.
+//
+// The platform answers a delete of a view that does not exist with a 400 rather
+// than a 404, so a 400 is confirmed with a read before it is reported.
+func (c *AnecdotesClient) DeleteEvidenceView(ctx context.Context, viewID string) error {
+	_, err := c.doRequest(ctx, "DELETE", evidenceViewPath+"/"+viewID, nil)
+	if err == nil || StatusCode(err) != http.StatusBadRequest {
+		return err
+	}
+	if _, getErr := c.GetEvidenceView(ctx, viewID); IsNotFound(getErr) {
+		return fmt.Errorf("evidence view not found: %s: %w", viewID, ErrNotFound)
+	}
+	return err
+}
