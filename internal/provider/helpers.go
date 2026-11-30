@@ -110,3 +110,11 @@ func stringOrNull(v string) types.String {
 	}
 	return types.StringValue(v)
 }
+
+// orEmpty returns a non-nil slice, so it marshals to [] rather than null.
+func orEmpty(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
