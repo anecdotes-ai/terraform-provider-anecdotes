@@ -72,6 +72,11 @@ delete to every view beneath it, so the view disappears too even though nothing
 targeted it directly; the next `terraform plan` shows it needing to be created
 again.
 
+The same holds for an `anecdotes_evidence_view`: a filter or description changed
+in the application is reverted by the next apply, and a view deleted there is
+re-created. A filter of the other kind set in the application replaces the
+configured one on the platform, and the next apply puts the configured one back.
+
 ## Absorbing a change made in the application
 
 Terraform cannot edit your configuration file, so a change made in the

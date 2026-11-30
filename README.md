@@ -3,7 +3,7 @@
 Manage the [Anecdotes](https://anecdotes.ai) GRC (Governance, Risk & Compliance)
 compliance program as Infrastructure as Code.
 
-**16 resources** | **17 data sources** | Full create, read, update, delete, and import
+**17 resources** | **19 data sources** | Full create, read, update, delete, and import
 
 ---
 
@@ -100,6 +100,7 @@ anecdotes_playbook                # Event- or schedule-driven automation
 - **Requirement** — an operational action that satisfies controls; requirements can be shared across frameworks.
 - **Requirement view** — a requirement scoped beneath a parent requirement, letting the same content apply per control or framework without duplicating it.
 - **Evidence** — data collected from a connected service, read through the `anecdotes_evidences` data source.
+- **Evidence view** — a saved, filtered view of one evidence, so different requirements can rely on different slices of it.
 - **Analysis rule** — a query evaluated against one evidence's collected data, raising a gap or a warning on the rows it matches.
 - **Mappings** — the M:N links between controls and requirements, and between requirements and evidence.
 - **Playbook** — an automation that runs one or more steps when a platform event fires or on a schedule.
@@ -121,6 +122,7 @@ they configure tenant-level account settings rather than compliance content.
 | `anecdotes_requirement` | An operational requirement. |
 | `anecdotes_mapping_control_requirement` | Links a control to one or more requirements. |
 | `anecdotes_requirement_view` | A requirement scoped beneath a parent requirement. |
+| `anecdotes_evidence_view` | A saved, filtered view of one evidence. |
 | `anecdotes_mapping_requirement_evidence` | Links a requirement to a piece of evidence. |
 | `anecdotes_mapping_requirement_evidence_scope` | Scopes evidence on a requirement to one framework or control. |
 | `anecdotes_role` | A tenant-scoped custom RBAC role. |
@@ -140,6 +142,7 @@ they configure tenant-level account settings rather than compliance content.
 | `anecdotes_requirement` / `anecdotes_requirements` | Look up one requirement, or list requirements. Both report `parent_id` and `view_name`, so a requirement view is read through these rather than through a data source of its own. |
 | `anecdotes_framework_folder` / `anecdotes_framework_folders` | Look up one framework folder, or list them. |
 | `anecdotes_evidences` | List evidence (read-only). |
+| `anecdotes_evidence_view` / `anecdotes_evidence_views` | Look up one evidence view, or list the views of an evidence. |
 | `anecdotes_role` / `anecdotes_roles` | Look up one role, or list roles (built-in and custom). |
 | `anecdotes_analysis_rule` / `anecdotes_analysis_rules` | Look up one analysis rule, or list them. |
 | `anecdotes_playbook_library` | List the trigger events a playbook step can subscribe to. |
