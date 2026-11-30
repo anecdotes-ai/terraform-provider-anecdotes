@@ -59,8 +59,13 @@ func TestCheckEvidenceViewExtFilter(t *testing.T) {
 	if got := checkEvidenceViewExtFilter(ok); got != "" {
 		t.Errorf("unexpected complaint: %s", got)
 	}
-	if got := checkEvidenceViewExtFilter(`{"manipulations":[]}`); got != "" {
-		t.Errorf("an extended filter without filters is fine, got: %s", got)
+	if got := checkEvidenceViewExtFilter(`{"manipulations":[{"column_name":"a","operator_name":"HideColumn"}]}`); got != "" {
+		t.Errorf("an extended filter of manipulations alone is fine, got: %s", got)
+	}
+	for _, empty := range []string{`{}`, `{"manipulations":[]}`, `{"base":null,"filters":null,"manipulations":[]}`} {
+		if got := checkEvidenceViewExtFilter(empty); !strings.Contains(got, "clears the filter") {
+			t.Errorf("%s clears the filter on the platform and must be rejected, got %q", empty, got)
+		}
 	}
 	if got := checkEvidenceViewExtFilter(`{"filters":{"left":"a","operator":"Is","right":5}}`); !strings.Contains(got, "write it as one") {
 		t.Errorf("the condition under filters is checked, got %q", got)
@@ -91,6 +96,36 @@ func TestJSONSemanticallyEqual(t *testing.T) {
 	}
 	if jsonSemanticallyEqual(`{`, `{`) {
 		t.Error("malformed JSON is never equal")
+	}
+}
+
+func TestRuleColumnsOutsideRules(t *testing.T) {
+	set := func(values ...attr.Value) types.Set { return types.SetValueMust(types.StringType, values) }
+	str := func(v string) attr.Value { return types.StringValue(v) }
+
+	if got := ruleColumnsOutsideRules(set(str("a"), str("b")), set(str("a"))); len(got) != 0 {
+		t.Errorf("a subset is fine, got %v", got)
+	}
+	if got := ruleColumnsOutsideRules(set(str("a")), set(str("a"), str("c"), str("b"))); len(got) != 2 || got[0] != "b" || got[1] != "c" {
+		t.Errorf("want [b c], got %v", got)
+	}
+	if got := ruleColumnsOutsideRules(types.SetNull(types.StringType), set(str("a"))); len(got) != 1 {
+		t.Errorf("columns without rules are outside them, got %v", got)
+	}
+	// An id known only after apply, such as a rule created in the same
+	// configuration, cannot be judged yet, and must not be an error.
+	unknown := types.StringUnknown()
+	if got := ruleColumnsOutsideRules(set(unknown), set(unknown)); len(got) != 0 {
+		t.Errorf("unknown elements end the check, got %v", got)
+	}
+	if got := ruleColumnsOutsideRules(set(unknown), set(str("a"))); len(got) != 0 {
+		t.Errorf("a rule not known yet may be the column, got %v", got)
+	}
+	if got := ruleColumnsOutsideRules(set(str("a")), set(unknown, str("zzz"))); len(got) != 0 {
+		t.Errorf("an unknown column ends the check, got %v", got)
+	}
+	if got := ruleColumnsOutsideRules(types.SetUnknown(types.StringType), set(str("a"))); len(got) != 0 {
+		t.Errorf("an unknown set ends the check, got %v", got)
 	}
 }
 
@@ -161,6 +196,7 @@ func evidenceViewPlan(t *testing.T) *EvidenceViewResourceModel {
 	empty := types.SetNull(types.StringType)
 	return &EvidenceViewResourceModel{
 		ViewName:                   types.StringValue("V"),
+		ViewDescription:            types.StringValue(""),
 		FilterJSON:                 jsontypes.NewNormalizedNull(),
 		FilterExtJSON:              jsontypes.NewNormalizedNull(),
 		RuleIDs:                    empty,
@@ -186,15 +222,27 @@ func TestEvidenceViewNotStored(t *testing.T) {
 	t.Run("an extended filter that was not stored", func(t *testing.T) {
 		plan := evidenceViewPlan(t)
 		plan.FilterExtJSON = jsontypes.NewNormalizedValue(`{"filters":{"left":"a","operator":"Is","right":"b"}}`)
-		view := &client.EvidenceView{ViewName: "V", FilterAQL: json.RawMessage(`{"left":"a","operator":"Is","right":"b"}`)}
+		view := &client.EvidenceView{ViewName: "V"}
 		if got := evidenceViewNotStored(ctx, plan, view); !strings.Contains(got, "filter_ext_json") {
 			t.Errorf("want a filter_ext_json complaint, got %q", got)
 		}
 	})
-	t.Run("an unmanaged filter is not compared", func(t *testing.T) {
-		view := &client.EvidenceView{ViewName: "V", FilterAQLExt: json.RawMessage(`{"manipulations":[]}`)}
-		if got := evidenceViewNotStored(ctx, evidenceViewPlan(t), view); got != "" {
-			t.Errorf("unexpected complaint: %s", got)
+	t.Run("a filter that was not configured but is stored", func(t *testing.T) {
+		view := &client.EvidenceView{ViewName: "V", FilterAQLExt: json.RawMessage(`{"manipulations":[{"column_name":"a","operator_name":"HideColumn"}]}`)}
+		if got := evidenceViewNotStored(ctx, evidenceViewPlan(t), view); !strings.Contains(got, "filter_ext_json was not configured") {
+			t.Errorf("a clear that did not land must be reported, got %q", got)
+		}
+		view = &client.EvidenceView{ViewName: "V", FilterAQL: json.RawMessage(`{"left":"a","operator":"Is","right":"b"}`)}
+		if got := evidenceViewNotStored(ctx, evidenceViewPlan(t), view); !strings.Contains(got, "filter_json was not configured") {
+			t.Errorf("a clear that did not land must be reported, got %q", got)
+		}
+	})
+	t.Run("description stored differently", func(t *testing.T) {
+		plan := evidenceViewPlan(t)
+		plan.ViewDescription = types.StringValue("wanted")
+		view := &client.EvidenceView{ViewName: "V", Description: "kept"}
+		if got := evidenceViewNotStored(ctx, plan, view); !strings.Contains(got, "view_description") {
+			t.Errorf("want a view_description complaint, got %q", got)
 		}
 	})
 	t.Run("filter that was not stored", func(t *testing.T) {

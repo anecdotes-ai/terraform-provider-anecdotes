@@ -404,6 +404,7 @@ func TestAccEvidenceViewResource_rejectedConfigurations(t *testing.T) {
 		{"number value", `filter_json = jsonencode({ left = "a", operator = "GreaterThanEq", right = 5 })`, name, "write\\s+it\\s+as\\s+one"},
 		{"discarded key", `filter_json = jsonencode({ left = "a", operator = "Is", right = "b", note = "x" })`, name, "would\\s+be\\s+discarded"},
 		{"discarded key in a nested condition", `filter_json = jsonencode({ left = { left = "a", operator = "Is", right = "b", zz = "x" }, operator = "And", right = { left = "c", operator = "Is", right = "d" } })`, name, "would\\s+be\\s+discarded"},
+		{"empty extended filter", `filter_ext_json = jsonencode({})`, name, "clears\\s+the\\s+filter"},
 		{"no operator", `filter_json = jsonencode({ left = "a", right = "b" })`, name, "operator"},
 		{"both filters", `filter_json = jsonencode({ left = "a", operator = "Is", right = "b" })
   filter_ext_json = jsonencode({ manipulations = [] })`, name, "(?s)filter_json.*filter_ext_json|filter_ext_json.*filter_json"},
@@ -690,11 +691,21 @@ func TestAccEvidenceViewResource_extendedFilter(t *testing.T) {
     manipulations = [{ column_name = "a", operator_name = "HideColumn" }]
   })`)
 	simple := testAccEvidenceViewConfig(parents[0].EvidenceID, name, fmt.Sprintf(`filter_json = jsonencode(%s)`, viewHigh))
+	filtersOnly := testAccEvidenceViewConfig(parents[0].EvidenceID, name, `filter_ext_json = jsonencode({
+    filters = { left = "a", operator = "IsIn", right = ["x"] }
+  })`)
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
+			{
+				// An extended filter with no manipulations settles, whatever
+				// defaults the platform fills in.
+				Config: filtersOnly,
+				Check:  resource.TestCheckResourceAttrSet(addr, "filter_ext_json"),
+			},
+			{Config: filtersOnly, PlanOnly: true},
 			{
 				Config: ext,
 				Check: resource.ComposeAggregateTestCheckFunc(

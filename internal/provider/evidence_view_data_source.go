@@ -120,10 +120,11 @@ func newEvidenceViewDataModel(ctx context.Context, view client.EvidenceView, dia
 // the platform reports none. It is written the way the resource writes it, so a
 // filter reads the same through either.
 func rawJSONString(raw []byte) types.String {
-	if len(raw) == 0 || string(raw) == "null" {
+	value := rawJSONValue(raw)
+	if value.IsNull() {
 		return types.StringNull()
 	}
-	return types.StringValue(canonicalJSON(string(raw)))
+	return types.StringValue(value.ValueString())
 }
 
 func (d *EvidenceViewDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {

@@ -136,6 +136,12 @@ views:
   `filter_ext_json` is a condition plus column manipulations, as built in the
   application, and the two cannot be set together. Setting one replaces the
   other on the platform, and removing both clears the view's filter.
+- **Import a view built in the application with generated configuration.** The
+  platform stores a filter with some keys set to null (a condition with no
+  `right` reads back with `"right": null`, and an extended filter with
+  `"base": null`), and an imported view carries them. `terraform plan
+  -generate-config-out` writes the configuration in that form, and the plan
+  after the import is then empty.
 - **Names are unique per parent evidence, ignoring case,** and carry no leading
   or trailing whitespace. A duplicate is rejected when the view is created.
 - **Deleting a view does not unlink it.** A requirement that still lists a

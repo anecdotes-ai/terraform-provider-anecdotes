@@ -67,7 +67,13 @@ func checkEvidenceViewExtFilter(raw string) string {
 	if !ok {
 		return "The extended filter must be a JSON object."
 	}
-	if filters, ok := ext["filters"]; ok && filters != nil {
+	manipulations, _ := ext["manipulations"].([]interface{})
+	filters, hasFilters := ext["filters"]
+	if (!hasFilters || filters == nil) && len(manipulations) == 0 {
+		return "The extended filter must hold a filters condition or at least one manipulation. " +
+			"An empty one clears the filter on the platform: remove the attribute instead."
+	}
+	if hasFilters && filters != nil {
 		return checkCondition(filters, "filters")
 	}
 	return ""

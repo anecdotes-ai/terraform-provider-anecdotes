@@ -183,28 +183,43 @@ func (r *EvidenceViewResource) ValidateConfig(ctx context.Context, req resource.
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if data.RuleColumnIDs.IsNull() || data.RuleColumnIDs.IsUnknown() || data.RuleIDs.IsUnknown() {
-		return
-	}
-
-	rules := map[string]bool{}
-	for _, id := range stringsFromSet(ctx, data.RuleIDs, &resp.Diagnostics) {
-		rules[id] = true
-	}
-	var missing []string
-	for _, id := range stringsFromSet(ctx, data.RuleColumnIDs, &resp.Diagnostics) {
-		if !rules[id] {
-			missing = append(missing, id)
-		}
-	}
-	if len(missing) > 0 {
-		sort.Strings(missing)
+	if missing := ruleColumnsOutsideRules(data.RuleIDs, data.RuleColumnIDs); len(missing) > 0 {
 		resp.Diagnostics.AddAttributeError(
 			path.Root("rule_column_ids"),
 			"Rule Columns Must Be Listed In rule_ids",
 			fmt.Sprintf("rule_column_ids must be a subset of rule_ids; not in rule_ids: %v.", missing),
 		)
 	}
+}
+
+// ruleColumnsOutsideRules returns the rule columns that rule_ids does not list.
+// A value not yet known, such as the id of a rule created in the same
+// configuration, cannot be judged, so any unknown in either set ends the check
+// with nothing reported: it runs again once the value is known.
+func ruleColumnsOutsideRules(rules, columns types.Set) []string {
+	if columns.IsNull() || columns.IsUnknown() || rules.IsUnknown() {
+		return nil
+	}
+	listed := map[string]bool{}
+	for _, element := range rules.Elements() {
+		value, ok := element.(types.String)
+		if !ok || value.IsUnknown() {
+			return nil
+		}
+		listed[value.ValueString()] = true
+	}
+	var missing []string
+	for _, element := range columns.Elements() {
+		value, ok := element.(types.String)
+		if !ok || value.IsUnknown() {
+			return nil
+		}
+		if !listed[value.ValueString()] {
+			missing = append(missing, value.ValueString())
+		}
+	}
+	sort.Strings(missing)
+	return missing
 }
 
 func (r *EvidenceViewResource) Configure(ctx context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -397,6 +412,13 @@ func evidenceViewNotStored(ctx context.Context, planned *EvidenceViewResourceMod
 	if planned.ViewName.ValueString() != view.ViewName {
 		return fmt.Sprintf("view_name was configured as %q but the platform holds %q.", planned.ViewName.ValueString(), view.ViewName)
 	}
+	if planned.ViewDescription.ValueString() != view.Description {
+		return fmt.Sprintf("view_description was configured as %q but the platform holds %q.", planned.ViewDescription.ValueString(), view.Description)
+	}
+
+	// A filter that is not configured must not be stored either: that is how a
+	// clear is confirmed, and how a filter the platform kept in spite of a
+	// different one is caught.
 	for _, f := range []struct {
 		name    string
 		planned jsontypes.Normalized
@@ -405,10 +427,11 @@ func evidenceViewNotStored(ctx context.Context, planned *EvidenceViewResourceMod
 		{"filter_json", planned.FilterJSON, view.FilterAQL},
 		{"filter_ext_json", planned.FilterExtJSON, view.FilterAQLExt},
 	} {
-		if f.planned.IsNull() {
-			continue
-		}
-		if stored := rawJSONValue(f.stored); stored.IsNull() || !jsonSemanticallyEqual(f.planned.ValueString(), stored.ValueString()) {
+		stored := rawJSONValue(f.stored)
+		switch {
+		case f.planned.IsNull() && !stored.IsNull():
+			return fmt.Sprintf("%s was not configured but the platform holds %s.", f.name, string(f.stored))
+		case !f.planned.IsNull() && (stored.IsNull() || !jsonSemanticallyEqual(f.planned.ValueString(), stored.ValueString())):
 			return fmt.Sprintf("%s was configured as %s but the platform holds %s.", f.name, f.planned.ValueString(), string(f.stored))
 		}
 	}
@@ -429,21 +452,4 @@ func evidenceViewNotStored(ctx context.Context, planned *EvidenceViewResourceMod
 		}
 	}
 	return ""
-}
-
-// sameStringSet reports whether two slices hold the same strings, ignoring order.
-func sameStringSet(a, b []string) bool {
-	left := append([]string(nil), a...)
-	right := append([]string(nil), b...)
-	sort.Strings(left)
-	sort.Strings(right)
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
 }
