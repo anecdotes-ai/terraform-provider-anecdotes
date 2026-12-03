@@ -21,6 +21,15 @@ the major version.
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- `evidence_scopes` on the `anecdotes_requirement` and `anecdotes_requirements`
+  data sources: the requirement's evidence scopes, with the scope, scope type,
+  evidence and whether it is excluded. Use it to build import IDs for
+  `anecdotes_mapping_requirement_evidence_scope`.
+
 ## [1.3.0] - 2026-11-17
 
 ### Added
