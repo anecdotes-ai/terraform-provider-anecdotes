@@ -27,15 +27,16 @@ type RequirementDataSource struct {
 
 // RequirementDataSourceModel describes the data source data model.
 type RequirementDataSourceModel struct {
-	RequirementID types.String `tfsdk:"requirement_id"`
-	Name          types.String `tfsdk:"name"`
-	Description   types.String `tfsdk:"description"`
-	Category      types.String `tfsdk:"category"`
-	Status        types.String `tfsdk:"status"`
-	StatusName    types.String `tfsdk:"status_name"`
-	IsCustom      types.Bool   `tfsdk:"is_custom"`
-	ParentID      types.String `tfsdk:"parent_id"`
-	ViewName      types.String `tfsdk:"view_name"`
+	RequirementID  types.String `tfsdk:"requirement_id"`
+	Name           types.String `tfsdk:"name"`
+	Description    types.String `tfsdk:"description"`
+	Category       types.String `tfsdk:"category"`
+	Status         types.String `tfsdk:"status"`
+	StatusName     types.String `tfsdk:"status_name"`
+	IsCustom       types.Bool   `tfsdk:"is_custom"`
+	ParentID       types.String `tfsdk:"parent_id"`
+	ViewName       types.String `tfsdk:"view_name"`
+	EvidenceScopes types.List   `tfsdk:"evidence_scopes"`
 }
 
 func (d *RequirementDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -84,6 +85,7 @@ func (d *RequirementDataSource) Schema(ctx context.Context, req datasource.Schem
 				Computed:            true,
 				MarkdownDescription: "The name of the Requirement View, if this requirement is one. Empty for a standalone requirement.",
 			},
+			"evidence_scopes": evidenceScopesSchema(),
 		},
 	}
 }
@@ -121,6 +123,12 @@ func (d *RequirementDataSource) Read(ctx context.Context, req datasource.ReadReq
 	data.IsCustom = types.BoolValue(requirement.RequirementIsCustom)
 	data.ParentID = types.StringValue(requirement.RequirementParentID)
 	data.ViewName = types.StringValue(requirement.ViewName)
+
+	data.EvidenceScopes, diags = evidenceScopesValue(requirement)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	diags = resp.State.Set(ctx, &data)
 	resp.Diagnostics.Append(diags...)
