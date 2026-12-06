@@ -42,7 +42,7 @@ output "evidence_scope_import_ids" {
 
 - `category` (String) The category of the requirement.
 - `description` (String) The description/help text of the requirement.
-- `evidence_scopes` (Attributes List) Evidence scoped to a framework or control on this requirement, sorted by `scope_id` and then `evidence_id`. Managed with `anecdotes_mapping_requirement_evidence_scope`. (see [below for nested schema](#nestedatt--evidence_scopes))
+- `evidence_scopes` (Attributes List) Evidence scoped to a framework or control on this requirement, sorted by `scope_id` and then `evidence_id`. Policy entries of a scope are not listed. Managed with `anecdotes_mapping_requirement_evidence_scope`. (see [below for nested schema](#nestedatt--evidence_scopes))
 - `is_custom` (Boolean) Whether this is a custom requirement.
 - `name` (String) The name of the requirement. For a Requirement View (`parent_id` set), this is the *parent's* name — use `view_name` for the view's own name.
 - `parent_id` (String) The ID of the parent requirement, if this requirement is a Requirement View. Empty for a standalone requirement.

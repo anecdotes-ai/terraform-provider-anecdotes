@@ -22,7 +22,7 @@ var evidenceScopeAttrTypes = map[string]attr.Type{
 func evidenceScopesSchema() schema.ListNestedAttribute {
 	return schema.ListNestedAttribute{
 		Computed:            true,
-		MarkdownDescription: "Evidence scoped to a framework or control on this requirement, sorted by `scope_id` and then `evidence_id`. Managed with `anecdotes_mapping_requirement_evidence_scope`.",
+		MarkdownDescription: "Evidence scoped to a framework or control on this requirement, sorted by `scope_id` and then `evidence_id`. Policy entries of a scope are not listed. Managed with `anecdotes_mapping_requirement_evidence_scope`.",
 		NestedObject: schema.NestedAttributeObject{
 			Attributes: map[string]schema.Attribute{
 				"scope_id": schema.StringAttribute{

@@ -50,7 +50,7 @@ Read-Only:
 
 - `category` (String) The requirement category.
 - `description` (String) The description of the requirement.
-- `evidence_scopes` (Attributes List) Evidence scoped to a framework or control on this requirement, sorted by `scope_id` and then `evidence_id`. Managed with `anecdotes_mapping_requirement_evidence_scope`. (see [below for nested schema](#nestedatt--requirements--evidence_scopes))
+- `evidence_scopes` (Attributes List) Evidence scoped to a framework or control on this requirement, sorted by `scope_id` and then `evidence_id`. Policy entries of a scope are not listed. Managed with `anecdotes_mapping_requirement_evidence_scope`. (see [below for nested schema](#nestedatt--requirements--evidence_scopes))
 - `is_custom` (Boolean) Whether this is a custom requirement.
 - `name` (String) The name of the requirement.
 - `parent_id` (String) The ID of the parent requirement, if this requirement is a Requirement View. Empty for a standalone requirement.
