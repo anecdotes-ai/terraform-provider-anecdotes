@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1320,6 +1321,36 @@ func evidenceScopeEntry(scopes map[string]interface{}, scopeID, evidenceID strin
 	}
 	scopeType, _ := entry["resource_type"].(string)
 	return &RequirementEvidenceScope{ScopeType: scopeType, Included: included}, true
+}
+
+// RequirementEvidenceScopeEntry is one evidence entry in the scopes of a
+// requirement, with the scope and evidence it belongs to.
+type RequirementEvidenceScopeEntry struct {
+	ScopeID    string
+	EvidenceID string
+	RequirementEvidenceScope
+}
+
+// EvidenceScopes lists every evidence entry in the requirement's scopes,
+// sorted by scope ID and then evidence ID.
+func (r *Requirement) EvidenceScopes() []RequirementEvidenceScopeEntry {
+	entries := []RequirementEvidenceScopeEntry{}
+	for scopeID, raw := range r.RequirementScopingOverrides {
+		entry, _ := raw.(map[string]interface{})
+		evidences, _ := entry["evidences"].(map[string]interface{})
+		for evidenceID := range evidences {
+			if scope, ok := evidenceScopeEntry(r.RequirementScopingOverrides, scopeID, evidenceID); ok {
+				entries = append(entries, RequirementEvidenceScopeEntry{ScopeID: scopeID, EvidenceID: evidenceID, RequirementEvidenceScope: *scope})
+			}
+		}
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].ScopeID != entries[j].ScopeID {
+			return entries[i].ScopeID < entries[j].ScopeID
+		}
+		return entries[i].EvidenceID < entries[j].EvidenceID
+	})
+	return entries
 }
 
 // GetRequirementEvidenceScope returns the entry for an evidence in one scope of

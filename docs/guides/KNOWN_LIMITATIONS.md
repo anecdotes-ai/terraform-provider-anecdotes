@@ -69,7 +69,9 @@ framework or control scope of a requirement:
 
 - Creating it for an entry that already exists fails. Import the entry first
   (`terraform import anecdotes_mapping_requirement_evidence_scope.<name>
-  <requirement_id>/<scope_id>/<evidence_id>`).
+  <requirement_id>/<scope_id>/<evidence_id>`). The `evidence_scopes` attribute
+  of the `anecdotes_requirement` and `anecdotes_requirements` data sources lists
+  a requirement's existing entries.
 - A framework scope is stored only for a custom framework or a framework that is
   active in your account. For any other framework the apply fails with "Evidence
   Scope Not Stored".

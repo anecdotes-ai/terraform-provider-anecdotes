@@ -29,11 +29,15 @@ the major version.
   filtered view of one evidence. It manages the view's name, description and
   filter (a simple condition, or an extended one with column manipulations), and
   the analysis rules and service instances the view applies to.
-  A view's id is an evidence id, so it links to a requirement with
+  A view is itself an evidence, so its `evidence_id` links to a requirement with
   `anecdotes_mapping_requirement_evidence`.
 - `anecdotes_evidence_view` and `anecdotes_evidence_views` data sources for
   looking up one view or listing the views of an evidence, including views
   created in the application, with their simple and extended filters.
+- `evidence_scopes` on the `anecdotes_requirement` and `anecdotes_requirements`
+  data sources: the requirement's evidence scopes, with the scope, scope type,
+  evidence and whether it is excluded. Use it to build import IDs for
+  `anecdotes_mapping_requirement_evidence_scope`.
 
 ## [1.3.0] - 2026-11-17
 
