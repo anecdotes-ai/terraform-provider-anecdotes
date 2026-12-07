@@ -113,11 +113,11 @@ requirement (`parent_id`). A few things are specific to views:
 ## Evidence Views
 
 `anecdotes_evidence_view` manages a saved, filtered view of one evidence
-(`parent_evidence_id`). A view's id is an evidence id, so a requirement links to
-it with `anecdotes_mapping_requirement_evidence`. A few things are specific to
+(`parent_id`). A view is itself an evidence, so a requirement links to its
+`evidence_id` with `anecdotes_mapping_requirement_evidence`. A few things are specific to
 views:
 
-- **`parent_evidence_id` is immutable.** Changing it in configuration replaces
+- **`parent_id` is immutable.** Changing it in configuration replaces
   the view rather than updating it in place.
 - **A filter is a condition, or conditions combined.** `filter_json` holds
   `left` (a column name), `operator` and `right`, where `right` is a string or a
@@ -146,7 +146,7 @@ views:
   or trailing whitespace. A duplicate is rejected when the view is created.
 - **Deleting a view does not unlink it.** A requirement that still lists a
   deleted view keeps listing its id. When the mapping references the view's
-  `view_id`, Terraform removes the mapping first; a view deleted outside
+  `evidence_id`, Terraform removes the mapping first; a view deleted outside
   Terraform, or in the application, leaves a dead id on the requirement until
   the mapping is removed.
 - **`rule_column_ids` must be a subset of `rule_ids`.** The platform refuses

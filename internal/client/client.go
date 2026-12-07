@@ -2055,12 +2055,14 @@ func (c *AnecdotesClient) UpdateEvidenceView(ctx context.Context, viewID string,
 	return c.GetEvidenceView(ctx, viewID)
 }
 
-// DeleteEvidenceView deletes an evidence view. A requirement that still lists
-// the view keeps listing its id afterwards, so unlink it first.
-//
-// The platform answers a delete of a view that does not exist with a 400 rather
-// than a 404, so a 400 is confirmed with a read before it is reported.
+// DeleteEvidenceView deletes an evidence view. Deletes are sent one at a time,
+// so destroying several views in one apply never has two in flight. A 400
+// response is confirmed with a read before it is reported: a view that no longer
+// exists is returned as ErrNotFound. A requirement that still lists the view is
+// not changed by the delete, so unlink it first.
 func (c *AnecdotesClient) DeleteEvidenceView(ctx context.Context, viewID string) error {
+	defer c.parentLocks.lock("evidence_view_delete")()
+
 	_, err := c.doRequest(ctx, "DELETE", evidenceViewPath+"/"+viewID, nil)
 	if err == nil || StatusCode(err) != http.StatusBadRequest {
 		return err

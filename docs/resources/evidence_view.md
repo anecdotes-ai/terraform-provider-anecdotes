@@ -14,10 +14,10 @@ description: |-
               │
               └── linked to a requirement via anecdotes_mapping_requirement_evidence
   
-  A view's id is an evidence id, so view_id goes in the evidence_id of
+  A view is itself an evidence, so its evidence_id can be used as the evidence_id of
   anecdotes_mapping_requirement_evidence.
   Immutability
-  parent_evidence_id cannot change after creation; changing it in configuration
+  parent_id cannot change after creation; changing it in configuration
   replaces the resource.
 ---
 
@@ -37,12 +37,12 @@ Evidence (anecdotes_evidences data source, the parent)
             └── linked to a requirement via anecdotes_mapping_requirement_evidence
 ```
 
-A view's id is an evidence id, so `view_id` goes in the `evidence_id` of
+A view is itself an evidence, so its `evidence_id` can be used as the `evidence_id` of
 `anecdotes_mapping_requirement_evidence`.
 
 ## Immutability
 
-`parent_evidence_id` cannot change after creation; changing it in configuration
+`parent_id` cannot change after creation; changing it in configuration
 replaces the resource.
 
 ## Example Usage
@@ -59,15 +59,13 @@ locals {
   issues_evidence_id = data.anecdotes_evidences.issues.evidences[0].evidence_id
 }
 
-# Each view carries a filter on a column of the evidence's table. Use a column
-# name exactly as the evidence shows it: the platform stores a filter on a
-# column that does not exist without complaint, and the view then shows nothing.
-# Operators include Is, IsIn, IsNotIn, Contains and StartsWith; the platform
-# answers an operator it does not know with a server error.
+# Each view carries a filter on a column of the evidence's table. Operators
+# include Is, IsIn, IsNotIn, Contains and StartsWith. See the Known Limitations
+# guide for what is and is not checked in a filter.
 resource "anecdotes_evidence_view" "high" {
-  parent_evidence_id = local.issues_evidence_id
-  view_name          = "Issues - High severity"
-  view_description   = "High severity issues"
+  parent_id        = local.issues_evidence_id
+  view_name        = "Issues - High severity"
+  view_description = "High severity issues"
 
   filter_json = jsonencode({
     left     = "Severity"
@@ -77,8 +75,8 @@ resource "anecdotes_evidence_view" "high" {
 }
 
 resource "anecdotes_evidence_view" "critical" {
-  parent_evidence_id = local.issues_evidence_id
-  view_name          = "Issues - Critical severity"
+  parent_id = local.issues_evidence_id
+  view_name = "Issues - Critical severity"
 
   filter_json = jsonencode({
     left     = "Severity"
@@ -100,12 +98,12 @@ resource "anecdotes_requirement" "critical_issues" {
 # A view's id is an evidence id, so each requirement links to its own view.
 resource "anecdotes_mapping_requirement_evidence" "high_issues" {
   requirement_id = anecdotes_requirement.high_issues.requirement_id
-  evidence_id    = anecdotes_evidence_view.high.view_id
+  evidence_id    = anecdotes_evidence_view.high.evidence_id
 }
 
 resource "anecdotes_mapping_requirement_evidence" "critical_issues" {
   requirement_id = anecdotes_requirement.critical_issues.requirement_id
-  evidence_id    = anecdotes_evidence_view.critical.view_id
+  evidence_id    = anecdotes_evidence_view.critical.evidence_id
 }
 ```
 
@@ -114,7 +112,7 @@ resource "anecdotes_mapping_requirement_evidence" "critical_issues" {
 
 ### Required
 
-- `parent_evidence_id` (String) The ID of the evidence this view filters. Immutable after creation.
+- `parent_id` (String) The ID of the evidence this view filters. Immutable after creation.
 - `view_name` (String) The name of the view. Unique per parent evidence, ignoring case, with no leading or trailing whitespace.
 
 ### Optional
@@ -132,7 +130,7 @@ Compared as JSON rather than as text, so key order and whitespace do not cause a
 
 ### Read-Only
 
-- `view_id` (String) The unique identifier of the evidence view. It is also an evidence ID, so it can be used as the `evidence_id` of a requirement mapping.
+- `evidence_id` (String) The unique identifier of the evidence view. A view is itself an evidence, so this can be used as the `evidence_id` of a requirement mapping.
 
 ## Import
 
@@ -141,6 +139,6 @@ Import is supported using the following syntax:
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
-# Import an evidence view by its view_id, which is also its evidence id.
+# Import an evidence view by its evidence_id.
 terraform import anecdotes_evidence_view.example 1234567890_view_9876543210
 ```

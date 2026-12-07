@@ -10,7 +10,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const evidenceViewJSON = `{"view_id":"p1_view_1","view_name":"V","evidence_parent_id":"p1","description":null,` +
@@ -31,9 +34,8 @@ func evidenceViewServer(t *testing.T, handler http.HandlerFunc) *AnecdotesClient
 	return newTestClient(t, srv)
 }
 
-// An update is partial on the platform: a field left out is untouched and a
-// null is ignored, so a clear has to be spelled as an empty value and a filter
-// must be absent unless it is meant.
+// An update sends the name, description and lists as empty values to clear them,
+// and leaves a filter out unless one is set.
 func TestUpdateEvidenceView_Payload(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -152,9 +154,9 @@ func TestGetEvidenceView_MissingIsNotFound(t *testing.T) {
 	}
 }
 
-// The platform answers a delete of a missing view with a 400. A delete must
-// treat that as already gone, but a 400 for a view that still exists is a real
-// failure and must not be hidden.
+// A 400 on a delete is confirmed with a read: a view that is gone is reported as
+// not found, and a 400 for a view that still exists is reported as the failure
+// it is.
 func TestDeleteEvidenceView_BadRequestIsConfirmedByARead(t *testing.T) {
 	t.Run("view is gone", func(t *testing.T) {
 		c := evidenceViewServer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -185,4 +187,47 @@ func TestDeleteEvidenceView_BadRequestIsConfirmedByARead(t *testing.T) {
 			t.Errorf("want the delete failure to be reported, got: %v", err)
 		}
 	})
+}
+
+// Deletes of several views are sent one at a time: at no moment is more than one
+// delete request in flight.
+func TestDeleteEvidenceView_OneAtATime(t *testing.T) {
+	var inFlight, maxInFlight, deletes int32
+	c := evidenceViewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "DELETE" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		now := atomic.AddInt32(&inFlight, 1)
+		for {
+			seen := atomic.LoadInt32(&maxInFlight)
+			if now <= seen || atomic.CompareAndSwapInt32(&maxInFlight, seen, now) {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+		atomic.AddInt32(&inFlight, -1)
+		atomic.AddInt32(&deletes, 1)
+		w.WriteHeader(http.StatusOK)
+	})
+
+	const views = 6
+	var wg sync.WaitGroup
+	for i := 0; i < views; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if err := c.DeleteEvidenceView(context.Background(), "p1_view_"+string(rune('a'+i))); err != nil {
+				t.Errorf("delete %d failed: %v", i, err)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	if got := atomic.LoadInt32(&deletes); got != views {
+		t.Errorf("want %d deletes, got %d", views, got)
+	}
+	if got := atomic.LoadInt32(&maxInFlight); got != 1 {
+		t.Errorf("want at most 1 delete in flight, saw %d", got)
+	}
 }

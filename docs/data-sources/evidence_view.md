@@ -16,7 +16,7 @@ Use the `anecdotes_evidence_views` data source to list the views of an evidence.
 
 ```terraform
 data "anecdotes_evidence_view" "example" {
-  view_id = "1234567890_view_9876543210"
+  evidence_id = "1234567890_view_9876543210"
 }
 
 output "view_filter" {
@@ -29,14 +29,14 @@ output "view_filter" {
 
 ### Required
 
-- `view_id` (String) The unique identifier of the evidence view to look up.
+- `evidence_id` (String) The unique identifier of the evidence view to look up.
 
 ### Read-Only
 
 - `excluded_service_instance_ids` (Set of String) IDs of the service instances whose data the view leaves out.
 - `filter_ext_json` (String) The view's extended filter as a JSON string, when one was set in the app. Null when the view has none.
 - `filter_json` (String) The view's filter as a JSON string. Null when the view has none.
-- `parent_evidence_id` (String) The ID of the evidence the view filters.
+- `parent_id` (String) The ID of the evidence the view filters.
 - `rule_column_ids` (Set of String) IDs of the analysis rules whose columns the view shows.
 - `rule_ids` (Set of String) IDs of the analysis rules that apply to the view.
 - `view_description` (String) The description of the view. Empty when it has none.

@@ -205,8 +205,7 @@ func evidenceViewPlan(t *testing.T) *EvidenceViewResourceModel {
 	}
 }
 
-// The platform can accept a write and store something else, so the stored view
-// is compared with the plan and a difference is reported by name.
+// The stored view is compared with the plan and a difference is reported by name.
 func TestEvidenceViewNotStored(t *testing.T) {
 	ctx := context.Background()
 	filter := `{"left":"a","operator":"Is","right":"b"}`

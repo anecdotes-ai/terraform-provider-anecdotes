@@ -29,8 +29,8 @@ type EvidenceViewDataSource struct {
 // evidenceViewDataModel is the shape of one evidence view as a data source
 // reports it. The singular data source flattens it; the plural one nests it.
 type evidenceViewDataModel struct {
-	ViewID                     types.String `tfsdk:"view_id"`
-	ParentEvidenceID           types.String `tfsdk:"parent_evidence_id"`
+	EvidenceID                 types.String `tfsdk:"evidence_id"`
+	ParentID                   types.String `tfsdk:"parent_id"`
 	ViewName                   types.String `tfsdk:"view_name"`
 	ViewDescription            types.String `tfsdk:"view_description"`
 	FilterJSON                 types.String `tfsdk:"filter_json"`
@@ -43,8 +43,8 @@ type evidenceViewDataModel struct {
 // evidenceViewDataAttributeTypes is the object type of one view in the plural
 // data source's list.
 var evidenceViewDataAttributeTypes = map[string]attr.Type{
-	"view_id":                       types.StringType,
-	"parent_evidence_id":            types.StringType,
+	"evidence_id":                   types.StringType,
+	"parent_id":                     types.StringType,
 	"view_name":                     types.StringType,
 	"view_description":              types.StringType,
 	"filter_json":                   types.StringType,
@@ -58,7 +58,7 @@ var evidenceViewDataAttributeTypes = map[string]attr.Type{
 // without the identifying ones each data source adds for itself.
 func evidenceViewDataSourceAttributes() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
-		"parent_evidence_id": schema.StringAttribute{
+		"parent_id": schema.StringAttribute{
 			Description: "The ID of the evidence the view filters.",
 			Computed:    true,
 		},
@@ -104,8 +104,8 @@ func newEvidenceViewDataModel(ctx context.Context, view client.EvidenceView, dia
 		return s
 	}
 	return evidenceViewDataModel{
-		ViewID:                     types.StringValue(view.ViewID),
-		ParentEvidenceID:           types.StringValue(view.EvidenceParentID),
+		EvidenceID:                 types.StringValue(view.ViewID),
+		ParentID:                   types.StringValue(view.EvidenceParentID),
 		ViewName:                   types.StringValue(view.ViewName),
 		ViewDescription:            types.StringValue(view.Description),
 		FilterJSON:                 rawJSONString(view.FilterAQL),
@@ -117,8 +117,8 @@ func newEvidenceViewDataModel(ctx context.Context, view client.EvidenceView, dia
 }
 
 // rawJSONString converts a filter from the API into a string value, null when
-// the platform reports none. It is written the way the resource writes it, so a
-// filter reads the same through either.
+// there is none. It uses the same conversion as the resource, so a filter reads
+// the same through either.
 func rawJSONString(raw []byte) types.String {
 	value := rawJSONValue(raw)
 	if value.IsNull() {
@@ -133,7 +133,7 @@ func (d *EvidenceViewDataSource) Metadata(ctx context.Context, req datasource.Me
 
 func (d *EvidenceViewDataSource) Schema(ctx context.Context, req datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	attrs := evidenceViewDataSourceAttributes()
-	attrs["view_id"] = schema.StringAttribute{
+	attrs["evidence_id"] = schema.StringAttribute{
 		Description: "The unique identifier of the evidence view to look up.",
 		Required:    true,
 	}
@@ -154,7 +154,7 @@ func (d *EvidenceViewDataSource) Configure(ctx context.Context, req datasource.C
 
 func (d *EvidenceViewDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var viewID types.String
-	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("view_id"), &viewID)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("evidence_id"), &viewID)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}

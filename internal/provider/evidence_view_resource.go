@@ -41,8 +41,8 @@ type EvidenceViewResource struct {
 
 // EvidenceViewResourceModel describes the resource data model.
 type EvidenceViewResourceModel struct {
-	ViewID                     types.String         `tfsdk:"view_id"`
-	ParentEvidenceID           types.String         `tfsdk:"parent_evidence_id"`
+	EvidenceID                 types.String         `tfsdk:"evidence_id"`
+	ParentID                   types.String         `tfsdk:"parent_id"`
 	ViewName                   types.String         `tfsdk:"view_name"`
 	ViewDescription            types.String         `tfsdk:"view_description"`
 	FilterJSON                 jsontypes.Normalized `tfsdk:"filter_json"`
@@ -78,26 +78,26 @@ Evidence (anecdotes_evidences data source, the parent)
             └── linked to a requirement via anecdotes_mapping_requirement_evidence
 ` + "```" + `
 
-A view's id is an evidence id, so ` + "`view_id`" + ` goes in the ` + "`evidence_id`" + ` of
+A view is itself an evidence, so its ` + "`evidence_id`" + ` can be used as the ` + "`evidence_id`" + ` of
 ` + "`anecdotes_mapping_requirement_evidence`" + `.
 
 ## Immutability
 
-` + "`parent_evidence_id`" + ` cannot change after creation; changing it in configuration
+` + "`parent_id`" + ` cannot change after creation; changing it in configuration
 replaces the resource.
 `,
 
 		Attributes: map[string]schema.Attribute{
-			"view_id": schema.StringAttribute{
-				Description:         "The unique identifier of the evidence view. It is also an evidence ID.",
-				MarkdownDescription: "The unique identifier of the evidence view. It is also an evidence ID, so it can be used as the `evidence_id` of a requirement mapping.",
+			"evidence_id": schema.StringAttribute{
+				Description:         "The unique identifier of the evidence view. A view is itself an evidence, so this is an evidence ID.",
+				MarkdownDescription: "The unique identifier of the evidence view. A view is itself an evidence, so this can be used as the `evidence_id` of a requirement mapping.",
 				Computed:            true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
 
-			"parent_evidence_id": schema.StringAttribute{
+			"parent_id": schema.StringAttribute{
 				Description: "The ID of the evidence this view filters. Immutable after creation.",
 				Required:    true,
 				PlanModifiers: []planmodifier.String{
@@ -175,8 +175,8 @@ replaces the resource.
 	}
 }
 
-// ValidateConfig rejects rule columns that name a rule the view does not list:
-// the platform refuses them, and refuses columns with no rules at all.
+// ValidateConfig rejects rule columns that name a rule the view does not list,
+// and rule columns given with no rules.
 func (r *EvidenceViewResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
 	var data EvidenceViewResourceModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
@@ -236,7 +236,7 @@ func (r *EvidenceViewResource) Create(ctx context.Context, req resource.CreateRe
 
 	createReq := &client.EvidenceViewCreateRequest{
 		ViewName:                   data.ViewName.ValueString(),
-		EvidenceParentID:           data.ParentEvidenceID.ValueString(),
+		EvidenceParentID:           data.ParentID.ValueString(),
 		ViewDescription:            data.ViewDescription.ValueString(),
 		RuleIDs:                    stringsFromSet(ctx, data.RuleIDs, &resp.Diagnostics),
 		RulesColumnsIDs:            stringsFromSet(ctx, data.RuleColumnIDs, &resp.Diagnostics),
@@ -260,7 +260,7 @@ func (r *EvidenceViewResource) Create(ctx context.Context, req resource.CreateRe
 
 	// The view exists from here on. Save it to state before checking what was
 	// stored, so a failed check leaves it tracked rather than orphaned.
-	data.ViewID = types.StringValue(view.ViewID)
+	data.EvidenceID = types.StringValue(view.ViewID)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -279,7 +279,7 @@ func (r *EvidenceViewResource) Read(ctx context.Context, req resource.ReadReques
 		return
 	}
 
-	view, err := r.client.GetEvidenceView(ctx, data.ViewID.ValueString())
+	view, err := r.client.GetEvidenceView(ctx, data.EvidenceID.ValueString())
 	if err != nil {
 		if client.IsNotFound(err) {
 			resp.State.RemoveResource(ctx)
@@ -306,8 +306,8 @@ func (r *EvidenceViewResource) Update(ctx context.Context, req resource.UpdateRe
 		return
 	}
 
-	// Terraform owns each list: absent means empty, and an empty list is what
-	// clears one on the platform, so these are never nil.
+	// Terraform owns each list: absent means empty, so these are sent as empty
+	// lists rather than left out.
 	updateReq := &client.EvidenceViewUpdateRequest{
 		ViewName:                   data.ViewName.ValueString(),
 		ViewDescription:            data.ViewDescription.ValueString(),
@@ -319,9 +319,8 @@ func (r *EvidenceViewResource) Update(ctx context.Context, req resource.UpdateRe
 		return
 	}
 
-	// Setting either filter replaces whichever one the view held, and sending
-	// both is refused, so only the configured one is sent. An empty object is
-	// what clears a filter (null is ignored), and it clears both kinds.
+	// Only the configured filter is sent. With neither configured, an empty
+	// object clears whichever one the view held.
 	switch {
 	case !data.FilterJSON.IsNull():
 		updateReq.FilterAQL = json.RawMessage(data.FilterJSON.ValueString())
@@ -331,14 +330,14 @@ func (r *EvidenceViewResource) Update(ctx context.Context, req resource.UpdateRe
 		updateReq.FilterAQL = json.RawMessage("{}")
 	}
 
-	viewID := state.ViewID.ValueString()
+	viewID := state.EvidenceID.ValueString()
 	view, err := r.client.UpdateEvidenceView(ctx, viewID, updateReq)
 	if err != nil {
 		addClientError(&resp.Diagnostics, "update evidence view", err)
 		return
 	}
 
-	data.ViewID = state.ViewID
+	data.EvidenceID = state.EvidenceID
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -357,7 +356,7 @@ func (r *EvidenceViewResource) Delete(ctx context.Context, req resource.DeleteRe
 		return
 	}
 
-	err := r.client.DeleteEvidenceView(ctx, data.ViewID.ValueString())
+	err := r.client.DeleteEvidenceView(ctx, data.EvidenceID.ValueString())
 	if err != nil && !client.IsNotFound(err) {
 		addClientError(&resp.Diagnostics, "delete evidence view", err)
 		return
@@ -365,13 +364,13 @@ func (r *EvidenceViewResource) Delete(ctx context.Context, req resource.DeleteRe
 }
 
 func (r *EvidenceViewResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	resource.ImportStatePassthroughID(ctx, path.Root("view_id"), req, resp)
+	resource.ImportStatePassthroughID(ctx, path.Root("evidence_id"), req, resp)
 }
 
 // setEvidenceViewState sets the Terraform state from an API evidence view.
 func (r *EvidenceViewResource) setEvidenceViewState(ctx context.Context, data *EvidenceViewResourceModel, view *client.EvidenceView, diags *diag.Diagnostics) {
-	data.ViewID = types.StringValue(view.ViewID)
-	data.ParentEvidenceID = types.StringValue(view.EvidenceParentID)
+	data.EvidenceID = types.StringValue(view.ViewID)
+	data.ParentID = types.StringValue(view.EvidenceParentID)
 	data.ViewName = types.StringValue(view.ViewName)
 	data.ViewDescription = types.StringValue(view.Description)
 	data.FilterJSON = filterStateValue(data.FilterJSON, view.FilterAQL)
@@ -381,11 +380,10 @@ func (r *EvidenceViewResource) setEvidenceViewState(ctx context.Context, data *E
 	data.ExcludedServiceInstanceIDs = stringSetFromAPI(ctx, diags, data.ExcludedServiceInstanceIDs, view.ExcludedServiceInstanceIDs)
 }
 
-// filterStateValue returns the value a filter attribute takes from what the
-// platform holds. The platform stores a filter with keys the configuration did
-// not carry, set to null, so a stored filter that matches the one already in
-// state apart from those keys keeps the value in state. A filter that differs,
-// or one read for the first time, takes the platform's value.
+// filterStateValue returns the value a filter attribute takes from the stored
+// filter. A stored filter that matches the one already in state, apart from keys
+// set to null, keeps the value in state. A filter that differs, or one read for
+// the first time, takes the stored value.
 func filterStateValue(current jsontypes.Normalized, stored json.RawMessage) jsontypes.Normalized {
 	value := rawJSONValue(stored)
 	if !current.IsNull() && !current.IsUnknown() && !value.IsNull() &&
@@ -395,8 +393,8 @@ func filterStateValue(current jsontypes.Normalized, stored json.RawMessage) json
 	return value
 }
 
-// rawJSONValue converts a filter from the API into a Terraform value. The
-// platform reports no filter as null.
+// rawJSONValue converts a filter from the API into a Terraform value. An absent
+// or null filter becomes a null value.
 func rawJSONValue(raw json.RawMessage) jsontypes.Normalized {
 	if len(raw) == 0 || string(raw) == "null" {
 		return jsontypes.NewNormalizedNull()
@@ -404,10 +402,9 @@ func rawJSONValue(raw json.RawMessage) jsontypes.Normalized {
 	return jsontypes.NewNormalizedValue(canonicalJSON(string(raw)))
 }
 
-// evidenceViewNotStored compares what was planned with what the platform holds
-// and describes the first difference, or returns "" when they agree. The
-// platform can accept a write and keep something else, so the response is not
-// taken as proof the write landed.
+// evidenceViewNotStored compares what was planned with the stored view and
+// describes the first difference, or returns "" when they agree. It is run after
+// every write, so a write is only reported as done once it reads back as planned.
 func evidenceViewNotStored(ctx context.Context, planned *EvidenceViewResourceModel, view *client.EvidenceView) string {
 	if planned.ViewName.ValueString() != view.ViewName {
 		return fmt.Sprintf("view_name was configured as %q but the platform holds %q.", planned.ViewName.ValueString(), view.ViewName)
@@ -416,9 +413,8 @@ func evidenceViewNotStored(ctx context.Context, planned *EvidenceViewResourceMod
 		return fmt.Sprintf("view_description was configured as %q but the platform holds %q.", planned.ViewDescription.ValueString(), view.Description)
 	}
 
-	// A filter that is not configured must not be stored either: that is how a
-	// clear is confirmed, and how a filter the platform kept in spite of a
-	// different one is caught.
+	// A filter that is not configured must not be stored either: this confirms a
+	// clear and catches a filter kept in place of the configured one.
 	for _, f := range []struct {
 		name    string
 		planned jsontypes.Normalized

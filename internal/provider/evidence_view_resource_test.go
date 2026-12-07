@@ -70,7 +70,7 @@ func testAccParentWithRules(t *testing.T, parents []client.Evidence) (parentID, 
 // (bypassing Terraform state) and hands it to check.
 func testCheckEvidenceViewOnPlatform(t *testing.T, addr string, check func(*client.EvidenceView) error) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
-		id, err := stateAttr(s, addr, "view_id")
+		id, err := stateAttr(s, addr, "evidence_id")
 		if err != nil {
 			return err
 		}
@@ -95,7 +95,7 @@ func testCheckFilterJSON(addr, attr, want string) resource.TestCheckFunc {
 func testAccEvidenceViewConfig(parentID, name, extra string) string {
 	return fmt.Sprintf(`
 resource "anecdotes_evidence_view" "test" {
-  parent_evidence_id = %q
+  parent_id = %q
   view_name          = %q
 %s
 }`, parentID, name, extra)
@@ -118,8 +118,8 @@ func TestAccEvidenceViewResource_lifecycleAndImport(t *testing.T) {
   view_description = "Acceptance test view"
   filter_json      = jsonencode(%s)`, viewHigh)),
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttrSet(addr, "view_id"),
-					resource.TestCheckResourceAttr(addr, "parent_evidence_id", parent),
+					resource.TestCheckResourceAttrSet(addr, "evidence_id"),
+					resource.TestCheckResourceAttr(addr, "parent_id", parent),
 					resource.TestCheckResourceAttr(addr, "view_name", name),
 					resource.TestCheckResourceAttr(addr, "view_description", "Acceptance test view"),
 					testCheckFilterJSON(addr, "filter_json", `{"left":"severity","operator":"Is","right":"High"}`),
@@ -136,7 +136,7 @@ func TestAccEvidenceViewResource_lifecycleAndImport(t *testing.T) {
 				),
 			},
 			{
-				// The applied state settles: no plan noise from the platform's own formatting.
+				// The applied state settles: the next plan is empty.
 				Config: testAccEvidenceViewConfig(parent, name, fmt.Sprintf(`
   view_description = "Acceptance test view"
   filter_json      = jsonencode(%s)`, viewHigh)),
@@ -163,7 +163,7 @@ func TestAccEvidenceViewResource_lifecycleAndImport(t *testing.T) {
 				),
 			},
 			{
-				// Removing the filter and the description clears both on the platform.
+				// Removing the filter and the description clears both.
 				Config: testAccEvidenceViewConfig(parent, renamed, ""),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(addr, "view_description", ""),
@@ -185,9 +185,9 @@ func TestAccEvidenceViewResource_lifecycleAndImport(t *testing.T) {
 			{
 				ResourceName:                         addr,
 				ImportState:                          true,
-				ImportStateIdFunc:                    importIDFromAttr(addr, "view_id"),
+				ImportStateIdFunc:                    importIDFromAttr(addr, "evidence_id"),
 				ImportStateVerify:                    true,
-				ImportStateVerifyIdentifierAttribute: "view_id",
+				ImportStateVerifyIdentifierAttribute: "evidence_id",
 			},
 		},
 	})
@@ -204,14 +204,14 @@ func TestAccEvidenceViewResource_changingParentForcesReplace(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				Config: testAccEvidenceViewConfig(parents[0].EvidenceID, name, ""),
-				Check:  resource.TestCheckResourceAttr(addr, "parent_evidence_id", parents[0].EvidenceID),
+				Check:  resource.TestCheckResourceAttr(addr, "parent_id", parents[0].EvidenceID),
 			},
 			{
 				Config: testAccEvidenceViewConfig(parents[1].EvidenceID, name, ""),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionDestroyBeforeCreate)},
 				},
-				Check: resource.TestCheckResourceAttr(addr, "parent_evidence_id", parents[1].EvidenceID),
+				Check: resource.TestCheckResourceAttr(addr, "parent_id", parents[1].EvidenceID),
 			},
 		},
 	})
@@ -233,7 +233,7 @@ func TestAccEvidenceViewResource_linkedToRequirements(t *testing.T) {
 			{
 				Config: config,
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttrPair("anecdotes_mapping_requirement_evidence.high", "evidence_id", "anecdotes_evidence_view.high", "view_id"),
+					resource.TestCheckResourceAttrPair("anecdotes_mapping_requirement_evidence.high", "evidence_id", "anecdotes_evidence_view.high", "evidence_id"),
 					testCheckRequirementListsView(t, "anecdotes_requirement.high", "anecdotes_evidence_view.high", true),
 					testCheckRequirementListsView(t, "anecdotes_requirement.high", "anecdotes_evidence_view.critical", false),
 					testCheckRequirementListsView(t, "anecdotes_requirement.critical", "anecdotes_evidence_view.critical", true),
@@ -247,13 +247,13 @@ func TestAccEvidenceViewResource_linkedToRequirements(t *testing.T) {
 func testAccEvidenceViewTwoConfig(parent, high, critical string) string {
 	return fmt.Sprintf(`
 resource "anecdotes_evidence_view" "high" {
-  parent_evidence_id = %[1]q
+  parent_id = %[1]q
   view_name          = %[2]q
   filter_json        = jsonencode(%[4]s)
 }
 
 resource "anecdotes_evidence_view" "critical" {
-  parent_evidence_id = %[1]q
+  parent_id = %[1]q
   view_name          = %[3]q
   filter_json        = jsonencode(%[5]s)
 }
@@ -270,12 +270,12 @@ resource "anecdotes_requirement" "critical" {
 
 resource "anecdotes_mapping_requirement_evidence" "high" {
   requirement_id = anecdotes_requirement.high.requirement_id
-  evidence_id    = anecdotes_evidence_view.high.view_id
+  evidence_id    = anecdotes_evidence_view.high.evidence_id
 }
 
 resource "anecdotes_mapping_requirement_evidence" "critical" {
   requirement_id = anecdotes_requirement.critical.requirement_id
-  evidence_id    = anecdotes_evidence_view.critical.view_id
+  evidence_id    = anecdotes_evidence_view.critical.evidence_id
 }`, parent, high, critical, viewHigh, viewCritical)
 }
 
@@ -287,7 +287,7 @@ func testCheckRequirementListsView(t *testing.T, requirementAddr, viewAddr strin
 		if err != nil {
 			return err
 		}
-		viewID, err := stateAttr(s, viewAddr, "view_id")
+		viewID, err := stateAttr(s, viewAddr, "evidence_id")
 		if err != nil {
 			return err
 		}
@@ -324,7 +324,7 @@ func TestAccDrift_EvidenceViewFilterRevert(t *testing.T) {
 			{
 				Config: config,
 				Check: func(s *terraform.State) (err error) {
-					viewID, err = stateAttr(s, addr, "view_id")
+					viewID, err = stateAttr(s, addr, "evidence_id")
 					return err
 				},
 			},
@@ -370,7 +370,7 @@ func TestAccDrift_EvidenceViewDeletedOutOfBand(t *testing.T) {
 			{
 				Config: config,
 				Check: func(s *terraform.State) (err error) {
-					viewID, err = stateAttr(s, addr, "view_id")
+					viewID, err = stateAttr(s, addr, "evidence_id")
 					return err
 				},
 			},
@@ -441,7 +441,7 @@ func TestAccEvidenceViewResource_duplicateNameRejected(t *testing.T) {
 		Steps: []resource.TestStep{{
 			Config: testAccEvidenceViewConfig(parent, name, "") + fmt.Sprintf(`
 resource "anecdotes_evidence_view" "other" {
-  parent_evidence_id = %q
+  parent_id = %q
   view_name          = %q
   depends_on         = [anecdotes_evidence_view.test]
 }`, parent, upperFirstLetters(name)),
@@ -528,9 +528,9 @@ func TestAccEvidenceViewResource_rules(t *testing.T) {
 			{
 				ResourceName:                         addr,
 				ImportState:                          true,
-				ImportStateIdFunc:                    importIDFromAttr(addr, "view_id"),
+				ImportStateIdFunc:                    importIDFromAttr(addr, "evidence_id"),
 				ImportStateVerify:                    true,
-				ImportStateVerifyIdentifierAttribute: "view_id",
+				ImportStateVerifyIdentifierAttribute: "evidence_id",
 			},
 		},
 	})
@@ -582,9 +582,8 @@ func TestAccEvidenceViewResource_excludedServiceInstances(t *testing.T) {
 	})
 }
 
-// An extended filter set in the app replaces the simple one on the platform.
-// Terraform sees the simple filter gone, and applying it again replaces the
-// extended filter, which reads back as nothing.
+// An extended filter set outside Terraform replaces the simple one. Terraform
+// sees the simple filter gone, and applying again puts the configured one back.
 func TestAccDrift_EvidenceViewExtendedFilterReplaced(t *testing.T) {
 	parents := testAccViewParents(t)
 	name := randomName("ev-view-ext")
@@ -599,7 +598,7 @@ func TestAccDrift_EvidenceViewExtendedFilterReplaced(t *testing.T) {
 			{
 				Config: config,
 				Check: func(s *terraform.State) (err error) {
-					viewID, err = stateAttr(s, addr, "view_id")
+					viewID, err = stateAttr(s, addr, "evidence_id")
 					return err
 				},
 			},
@@ -635,8 +634,8 @@ func TestAccDrift_EvidenceViewExtendedFilterReplaced(t *testing.T) {
 	})
 }
 
-// Conditions that combine, and ones with no right, read back with keys the
-// platform adds as null. They must settle with no plan difference.
+// Conditions that combine, and ones with no right, read back with extra null
+// keys. They must settle with no plan difference.
 func TestAccEvidenceViewResource_filterShapesSettle(t *testing.T) {
 	parents := testAccViewParents(t)
 	name := randomName("ev-view-shapes")
@@ -669,10 +668,10 @@ func TestAccEvidenceViewResource_filterShapesSettle(t *testing.T) {
 			{
 				ResourceName:                         addr,
 				ImportState:                          true,
-				ImportStateIdFunc:                    importIDFromAttr(addr, "view_id"),
+				ImportStateIdFunc:                    importIDFromAttr(addr, "evidence_id"),
 				ImportStateVerify:                    true,
-				ImportStateVerifyIdentifierAttribute: "view_id",
-				// An imported filter carries the platform's null keys.
+				ImportStateVerifyIdentifierAttribute: "evidence_id",
+				// An imported filter can carry extra null keys.
 				ImportStateVerifyIgnore: []string{"filter_json"},
 			},
 		},
@@ -700,8 +699,7 @@ func TestAccEvidenceViewResource_extendedFilter(t *testing.T) {
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				// An extended filter with no manipulations settles, whatever
-				// defaults the platform fills in.
+				// An extended filter with no manipulations settles.
 				Config: filtersOnly,
 				Check:  resource.TestCheckResourceAttrSet(addr, "filter_ext_json"),
 			},
@@ -749,9 +747,9 @@ func TestAccEvidenceViewResource_extendedFilter(t *testing.T) {
 			{
 				ResourceName:                         addr,
 				ImportState:                          true,
-				ImportStateIdFunc:                    importIDFromAttr(addr, "view_id"),
+				ImportStateIdFunc:                    importIDFromAttr(addr, "evidence_id"),
 				ImportStateVerify:                    true,
-				ImportStateVerifyIdentifierAttribute: "view_id",
+				ImportStateVerifyIdentifierAttribute: "evidence_id",
 				ImportStateVerifyIgnore:              []string{"filter_ext_json"},
 			},
 		},

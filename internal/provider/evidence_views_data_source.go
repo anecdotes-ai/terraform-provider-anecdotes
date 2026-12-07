@@ -26,9 +26,10 @@ type EvidenceViewsDataSource struct {
 
 // EvidenceViewsDataSourceModel describes the plural data source model.
 type EvidenceViewsDataSourceModel struct {
-	ParentEvidenceID types.String `tfsdk:"parent_evidence_id"`
-	NameContains     types.String `tfsdk:"name_contains"`
-	Views            types.List   `tfsdk:"views"`
+	ParentID     types.String `tfsdk:"parent_id"`
+	NameContains types.String `tfsdk:"name_contains"`
+	TotalCount   types.Int64  `tfsdk:"total_count"`
+	Views        types.List   `tfsdk:"views"`
 }
 
 func (d *EvidenceViewsDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -37,7 +38,7 @@ func (d *EvidenceViewsDataSource) Metadata(ctx context.Context, req datasource.M
 
 func (d *EvidenceViewsDataSource) Schema(ctx context.Context, req datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	nested := evidenceViewDataSourceAttributes()
-	nested["view_id"] = schema.StringAttribute{
+	nested["evidence_id"] = schema.StringAttribute{
 		Description: "The unique identifier of the evidence view.",
 		Computed:    true,
 	}
@@ -48,13 +49,17 @@ func (d *EvidenceViewsDataSource) Schema(ctx context.Context, req datasource.Sch
 Lists the Anecdotes Evidence Views of one evidence, including views created in the app.
 `,
 		Attributes: map[string]schema.Attribute{
-			"parent_evidence_id": schema.StringAttribute{
+			"parent_id": schema.StringAttribute{
 				Description: "The ID of the evidence whose views to list.",
 				Required:    true,
 			},
 			"name_contains": schema.StringAttribute{
 				Description: "Only return views whose name contains this text, ignoring case.",
 				Optional:    true,
+			},
+			"total_count": schema.Int64Attribute{
+				Description: "Total number of views matching the filters.",
+				Computed:    true,
 			},
 			"views": schema.ListNestedAttribute{
 				Description: "The matching views.",
@@ -78,7 +83,7 @@ func (d *EvidenceViewsDataSource) Read(ctx context.Context, req datasource.ReadR
 		return
 	}
 
-	views, err := d.client.ListEvidenceViews(ctx, data.ParentEvidenceID.ValueString())
+	views, err := d.client.ListEvidenceViews(ctx, data.ParentID.ValueString())
 	if err != nil {
 		addClientError(&resp.Diagnostics, "list evidence views", err)
 		return
@@ -102,6 +107,7 @@ func (d *EvidenceViewsDataSource) Read(ctx context.Context, req datasource.ReadR
 		return
 	}
 	data.Views = list
+	data.TotalCount = types.Int64Value(int64(len(items)))
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

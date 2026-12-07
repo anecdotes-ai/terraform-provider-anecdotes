@@ -15,13 +15,13 @@ Lists the Anecdotes Evidence Views of one evidence, including views created in t
 ```terraform
 # Every view of one evidence, including views created in the app.
 data "anecdotes_evidence_views" "all" {
-  parent_evidence_id = "1234567890"
+  parent_id = "1234567890"
 }
 
 # Only the views whose name contains the text, ignoring case.
 data "anecdotes_evidence_views" "critical" {
-  parent_evidence_id = "1234567890"
-  name_contains      = "critical"
+  parent_id     = "1234567890"
+  name_contains = "critical"
 }
 ```
 
@@ -30,7 +30,7 @@ data "anecdotes_evidence_views" "critical" {
 
 ### Required
 
-- `parent_evidence_id` (String) The ID of the evidence whose views to list.
+- `parent_id` (String) The ID of the evidence whose views to list.
 
 ### Optional
 
@@ -38,6 +38,7 @@ data "anecdotes_evidence_views" "critical" {
 
 ### Read-Only
 
+- `total_count` (Number) Total number of views matching the filters.
 - `views` (Attributes List) The matching views. (see [below for nested schema](#nestedatt--views))
 
 <a id="nestedatt--views"></a>
@@ -45,12 +46,12 @@ data "anecdotes_evidence_views" "critical" {
 
 Read-Only:
 
+- `evidence_id` (String) The unique identifier of the evidence view.
 - `excluded_service_instance_ids` (Set of String) IDs of the service instances whose data the view leaves out.
 - `filter_ext_json` (String) The view's extended filter as a JSON string, when one was set in the app. Null when the view has none.
 - `filter_json` (String) The view's filter as a JSON string. Null when the view has none.
-- `parent_evidence_id` (String) The ID of the evidence the view filters.
+- `parent_id` (String) The ID of the evidence the view filters.
 - `rule_column_ids` (Set of String) IDs of the analysis rules whose columns the view shows.
 - `rule_ids` (Set of String) IDs of the analysis rules that apply to the view.
 - `view_description` (String) The description of the view. Empty when it has none.
-- `view_id` (String) The unique identifier of the evidence view.
 - `view_name` (String) The name of the view.

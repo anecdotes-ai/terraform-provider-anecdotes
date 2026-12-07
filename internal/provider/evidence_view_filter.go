@@ -13,15 +13,14 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 )
 
-// evidenceViewFilterValidator checks a view filter before it is sent. A filter
-// is a condition: a column under "left", an operator, and usually a value under
-// "right". Conditions nest, with And or Or as the operator and a condition on
-// each side. The platform discards any other key without an error, and stores a
-// number or a boolean as a string, so each of these would read back as
-// something other than what was written and is reported here instead.
+// evidenceViewFilterValidator checks the shape of a view filter at plan time. A
+// filter is a condition: a column under "left", an operator, and usually a value
+// under "right". Conditions nest, with And or Or as the operator and a condition
+// on each side. It reports keys other than left, operator and right, and a
+// right that is not a string or a list of strings.
 //
 // With extended set the value is an extended filter: its "filters" key holds
-// the condition, and "base" and "manipulations" are left to the platform.
+// the condition, and "base" and "manipulations" are not checked.
 type evidenceViewFilterValidator struct {
 	extended bool
 }
@@ -131,8 +130,8 @@ func checkCondition(v interface{}, at string) string {
 
 // jsonSemanticallyEqual reports whether two JSON documents hold the same value,
 // whatever their key order or spacing, and whether or not either carries keys
-// whose value is null. The platform adds such keys when it stores a filter
-// (a condition without a right comes back with "right": null).
+// whose value is null, so a stored filter that adds null keys compares equal to
+// the configured one.
 func jsonSemanticallyEqual(a, b string) bool {
 	var left, right interface{}
 	if json.Unmarshal([]byte(a), &left) != nil || json.Unmarshal([]byte(b), &right) != nil {
@@ -164,11 +163,9 @@ func withoutNulls(v interface{}) interface{} {
 }
 
 // canonicalJSON re-encodes a JSON document the way Terraform's jsonencode does:
-// compact, with object keys in sorted order. Terraform compares a filter with
-// the configuration as text, so a filter read back in the platform's own key
-// order would show a change after an import even though it holds the same
-// value. Null values are kept, as jsonencode keeps them. A document that does
-// not parse is returned as it is.
+// compact, with object keys in sorted order, so a filter read into state has the
+// same text as the one jsonencode writes in configuration. Null values are kept,
+// as jsonencode keeps them. A document that does not parse is returned as it is.
 func canonicalJSON(raw string) string {
 	decoder := json.NewDecoder(bytes.NewReader([]byte(raw)))
 	decoder.UseNumber()
