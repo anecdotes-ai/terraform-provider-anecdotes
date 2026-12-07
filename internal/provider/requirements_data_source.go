@@ -39,15 +39,16 @@ func (d *RequirementsDataSource) Metadata(ctx context.Context, req datasource.Me
 }
 
 var requirementItemAttrTypes = map[string]attr.Type{
-	"requirement_id": types.StringType,
-	"name":           types.StringType,
-	"description":    types.StringType,
-	"category":       types.StringType,
-	"status":         types.StringType,
-	"status_name":    types.StringType,
-	"is_custom":      types.BoolType,
-	"parent_id":      types.StringType,
-	"view_name":      types.StringType,
+	"requirement_id":  types.StringType,
+	"name":            types.StringType,
+	"description":     types.StringType,
+	"category":        types.StringType,
+	"status":          types.StringType,
+	"status_name":     types.StringType,
+	"is_custom":       types.BoolType,
+	"parent_id":       types.StringType,
+	"view_name":       types.StringType,
+	"evidence_scopes": types.ListType{ElemType: types.ObjectType{AttrTypes: evidenceScopeAttrTypes}},
 }
 
 func (d *RequirementsDataSource) Schema(ctx context.Context, req datasource.SchemaRequest, resp *datasource.SchemaResponse) {
@@ -126,6 +127,7 @@ Lists all requirements in the Anecdotes Requirements Hub, with optional filterin
 							Description: "The name of the Requirement View, if this requirement is one. Empty for a standalone requirement.",
 							Computed:    true,
 						},
+						"evidence_scopes": evidenceScopesSchema(),
 					},
 				},
 			},
@@ -189,16 +191,19 @@ func (d *RequirementsDataSource) Read(ctx context.Context, req datasource.ReadRe
 
 	items := make([]attr.Value, len(filtered))
 	for i, r := range filtered {
+		scopes, diags := evidenceScopesValue(&r)
+		resp.Diagnostics.Append(diags...)
 		obj, diags := types.ObjectValue(requirementItemAttrTypes, map[string]attr.Value{
-			"requirement_id": types.StringValue(r.RequirementID),
-			"name":           types.StringValue(r.RequirementName),
-			"description":    types.StringValue(r.RequirementDescription),
-			"category":       types.StringValue(r.RequirementCategory),
-			"status":         types.StringValue(r.RequirementStatus),
-			"status_name":    types.StringValue(r.RequirementStatusName),
-			"is_custom":      types.BoolValue(r.RequirementIsCustom),
-			"parent_id":      types.StringValue(r.RequirementParentID),
-			"view_name":      types.StringValue(r.ViewName),
+			"requirement_id":  types.StringValue(r.RequirementID),
+			"name":            types.StringValue(r.RequirementName),
+			"description":     types.StringValue(r.RequirementDescription),
+			"category":        types.StringValue(r.RequirementCategory),
+			"status":          types.StringValue(r.RequirementStatus),
+			"status_name":     types.StringValue(r.RequirementStatusName),
+			"is_custom":       types.BoolValue(r.RequirementIsCustom),
+			"parent_id":       types.StringValue(r.RequirementParentID),
+			"view_name":       types.StringValue(r.ViewName),
+			"evidence_scopes": scopes,
 		})
 		resp.Diagnostics.Append(diags...)
 		items[i] = obj
