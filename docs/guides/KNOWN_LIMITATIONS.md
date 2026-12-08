@@ -112,6 +112,48 @@ requirement (`parent_id`). A few things are specific to views:
   `terraform plan` for that view shows it needing to be created again rather than
   failing.
 
+## Evidence Views
+
+`anecdotes_evidence_view` manages a saved, filtered view of one evidence
+(`parent_id`). A view is itself an evidence, so a requirement links to its
+`evidence_id` with `anecdotes_mapping_requirement_evidence`. A few things are specific to
+views:
+
+- **`parent_id` is immutable.** Changing it in configuration replaces
+  the view rather than updating it in place.
+- **A filter is a condition, or conditions combined.** `filter_json` holds
+  `left` (a column name), `operator` and `right`, where `right` is a string or a
+  list of strings and is left out for an operator such as `IsEmpty`. `And` and
+  `Or` combine two conditions, one on each side. The platform discards any other
+  key without an error, at any depth, and stores a number or a boolean as a
+  string, so a number reads back as a different value. Both are rejected at plan
+  time: write a number as a string.
+- **Operators are not checked.** An operator the platform does not know, such as
+  `Equals` (the exact-match operator is `Is`), is answered with a server error
+  when the view is written, not at plan time.
+- **Column names are not checked.** The platform stores a filter on a column the
+  evidence does not have without an error, and the view then matches nothing.
+  Use a column name exactly as the evidence's table shows it.
+- **A view has one kind of filter.** `filter_json` is a condition;
+  `filter_ext_json` is a condition plus column manipulations, as built in the
+  application, and the two cannot be set together. Setting one replaces the
+  other on the platform, and removing both clears the view's filter.
+- **Import a view built in the application with generated configuration.** The
+  platform stores a filter with some keys set to null (a condition with no
+  `right` reads back with `"right": null`, and an extended filter with
+  `"base": null`), and an imported view carries them. `terraform plan
+  -generate-config-out` writes the configuration in that form, and the plan
+  after the import is then empty.
+- **Names are unique per parent evidence, ignoring case,** and carry no leading
+  or trailing whitespace. A duplicate is rejected when the view is created.
+- **Deleting a view does not unlink it.** A requirement that still lists a
+  deleted view keeps listing its id. When the mapping references the view's
+  `evidence_id`, Terraform removes the mapping first; a view deleted outside
+  Terraform, or in the application, leaves a dead id on the requirement until
+  the mapping is removed.
+- **`rule_column_ids` must be a subset of `rule_ids`.** The platform refuses
+  columns for a rule the view does not list, so this is checked at plan time.
+
 ## Clearing attributes
 
 Most optional attributes are cleared by removing them from the configuration.

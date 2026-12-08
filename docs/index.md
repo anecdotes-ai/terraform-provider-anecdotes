@@ -28,6 +28,8 @@ description: |-
                                      │
                                      └── evidence  # Collected data (anecdotes_evidences data source)
                                              │
+                                             ├── anecdotes_evidence_view  # Filtered views of an evidence (1:N)
+                                             │
                                              └── anecdotes_analysis_rule  # Rules evaluated against an evidence (1:N)
  
  anecdotes_playbook           # Event- or schedule-driven automation
@@ -42,7 +44,7 @@ description: |-
  anecdotes_scim_api_key        # API key for SCIM provisioning
  
  Key Concepts
- Framework Folder: A folder that groups frameworksFramework: A compliance standard container (e.g., SOC2, ISO 27001)Control: A prescriptive statement of what should be implementedControl Category: A group of controls within a framework; every control belongs to oneControl Implementation: How a control is implemented. Managed with anecdotes_control_implementation on any control, including controls provided with a frameworkRequirement: An operational action that enforces controls (can be shared across frameworks)Requirement View: A requirement scoped beneath a parent requirement, letting the same content apply per control or framework without duplicating itControl-Requirement Link: The M:N relationship enabling cross-mappingEvidence Scope: Evidence that counts for a requirement only within one framework or control, or is excluded thereEvidence: Data collected from a connected service, read through the anecdotes_evidences data sourceAnalysis Rule: A query evaluated against one evidence's collected data, raising a gap or a warning on the rows it matches. Rules the account authors are managed with anecdotes_analysis_rule; the rules shipped with the platform are read-onlyPlaybook: An automation that runs one or more steps when a platform event fires or on a scheduleAccount administration: Custom roles, login methods, SAML identity providers and SCIM API keys, managed with anecdotes_role, anecdotes_login_settings, anecdotes_saml_configuration and anecdotes_scim_api_key. They are independent of the compliance hierarchy
+ Framework Folder: A folder that groups frameworksFramework: A compliance standard container (e.g., SOC2, ISO 27001)Control: A prescriptive statement of what should be implementedControl Category: A group of controls within a framework; every control belongs to oneControl Implementation: How a control is implemented. Managed with anecdotes_control_implementation on any control, including controls provided with a frameworkRequirement: An operational action that enforces controls (can be shared across frameworks)Requirement View: A requirement scoped beneath a parent requirement, letting the same content apply per control or framework without duplicating itControl-Requirement Link: The M:N relationship enabling cross-mappingEvidence Scope: Evidence that counts for a requirement only within one framework or control, or is excluded thereEvidence: Data collected from a connected service, read through the anecdotes_evidences data sourceEvidence View: A saved, filtered view of one evidence, managed with anecdotes_evidence_view. A view's id is an evidence id, so it is linked to a requirement like any evidenceAnalysis Rule: A query evaluated against one evidence's collected data, raising a gap or a warning on the rows it matches. Rules the account authors are managed with anecdotes_analysis_rule; the rules shipped with the platform are read-onlyPlaybook: An automation that runs one or more steps when a platform event fires or on a scheduleAccount administration: Custom roles, login methods, SAML identity providers and SCIM API keys, managed with anecdotes_role, anecdotes_login_settings, anecdotes_saml_configuration and anecdotes_scim_api_key. They are independent of the compliance hierarchy
  Authentication
  Generate an API token from the Anecdotes platform:
  Log into Anecdotes as an Admin userNavigate to Administration → API TokensCreate a new token with the Admin roleCopy the token and store it securely
@@ -95,6 +97,8 @@ anecdotes_framework          # Framework container (SOC2, ISO 27001, etc.)
                                     │
                                     └── evidence  # Collected data (anecdotes_evidences data source)
                                             │
+                                            ├── anecdotes_evidence_view  # Filtered views of an evidence (1:N)
+                                            │
                                             └── anecdotes_analysis_rule  # Rules evaluated against an evidence (1:N)
 
 anecdotes_playbook           # Event- or schedule-driven automation
@@ -121,6 +125,7 @@ anecdotes_scim_api_key        # API key for SCIM provisioning
 - **Control-Requirement Link**: The M:N relationship enabling cross-mapping
 - **Evidence Scope**: Evidence that counts for a requirement only within one framework or control, or is excluded there
 - **Evidence**: Data collected from a connected service, read through the `anecdotes_evidences` data source
+- **Evidence View**: A saved, filtered view of one evidence, managed with `anecdotes_evidence_view`. A view's id is an evidence id, so it is linked to a requirement like any evidence
 - **Analysis Rule**: A query evaluated against one evidence's collected data, raising a gap or a warning on the rows it matches. Rules the account authors are managed with `anecdotes_analysis_rule`; the rules shipped with the platform are read-only
 - **Playbook**: An automation that runs one or more steps when a platform event fires or on a schedule
 - **Account administration**: Custom roles, login methods, SAML identity providers and SCIM API keys, managed with `anecdotes_role`, `anecdotes_login_settings`, `anecdotes_saml_configuration` and `anecdotes_scim_api_key`. They are independent of the compliance hierarchy
