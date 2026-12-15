@@ -1,0 +1,221 @@
+// Copyright (c) Anecdotes AI
+// SPDX-License-Identifier: MPL-2.0
+
+package client
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// shortBackoff makes the retry waits negligible for the duration of a test.
+func shortBackoff(t *testing.T) {
+	t.Helper()
+	original := retryBackoffBase
+	retryBackoffBase = time.Millisecond
+	t.Cleanup(func() { retryBackoffBase = original })
+}
+
+// dropAfterHandlingServer serves the token exchange normally. Every other
+// request is read in full, counted, and then answered by closing the
+// connection without a response: the server has acted on the request, but the
+// client sees only a transport error.
+func dropAfterHandlingServer(t *testing.T, handled *atomic.Int32) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/apikey/exchange") {
+			_, _ = w.Write([]byte("test-token"))
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		handled.Add(1)
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Error("response writer does not support hijacking")
+			return
+		}
+		conn, _, err := hj.Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		_ = conn.Close()
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// A POST whose response is lost after the server handled it must not be sent
+// again: the first attempt may already have created the object, and a second
+// one either duplicates it or fails on a uniqueness check, leaving the first
+// object outside Terraform state.
+func TestDoRequest_DoesNotResendNonIdempotentAfterTransportError(t *testing.T) {
+	shortBackoff(t)
+	for _, method := range []string{http.MethodPost, http.MethodPatch} {
+		t.Run(method, func(t *testing.T) {
+			var handled atomic.Int32
+			c := newTestClient(t, dropAfterHandlingServer(t, &handled))
+
+			_, err := c.doRequest(context.Background(), method, "/api/v1/framework", map[string]string{"framework_name": "x"})
+			if err == nil {
+				t.Fatal("expected an error, got none")
+			}
+			if got := handled.Load(); got != 1 {
+				t.Errorf("server handled the %s %d times, want 1", method, got)
+			}
+			if !errors.Is(err, ErrOutcomeUnknown) {
+				t.Errorf("expected ErrOutcomeUnknown, got: %v", err)
+			}
+		})
+	}
+}
+
+// Idempotent methods keep their retries after a transport error.
+func TestDoRequest_ResendsIdempotentAfterTransportError(t *testing.T) {
+	shortBackoff(t)
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			var handled atomic.Int32
+			c := newTestClient(t, dropAfterHandlingServer(t, &handled))
+
+			_, err := c.doRequest(context.Background(), method, "/api/v1/framework", nil)
+			if err == nil {
+				t.Fatal("expected an error, got none")
+			}
+			// Go's transport may add one retry of its own for a GET on a reused
+			// connection, so count at least every attempt this client makes.
+			if got, want := handled.Load(), int32(maxRetries+1); got < want {
+				t.Errorf("server handled the %s %d times, want at least %d", method, got, want)
+			}
+			if errors.Is(err, ErrOutcomeUnknown) {
+				t.Errorf("an idempotent request should not report an unknown outcome: %v", err)
+			}
+		})
+	}
+}
+
+// A POST that marks itself safe to re-send (a read or a delete sent as POST)
+// keeps its retries.
+func TestDoRequest_ResendsSafePostAfterTransportError(t *testing.T) {
+	shortBackoff(t)
+	var handled atomic.Int32
+	c := newTestClient(t, dropAfterHandlingServer(t, &handled))
+
+	_, err := c.doSafeToResendRequest(context.Background(), http.MethodPost, "/controls/control/read", map[string]string{})
+	if err == nil {
+		t.Fatal("expected an error, got none")
+	}
+	if got, want := handled.Load(), int32(maxRetries+1); got != want {
+		t.Errorf("server handled the POST %d times, want %d", got, want)
+	}
+}
+
+// When the connection could not be opened at all, the request never reached
+// the server, so even a POST is retried.
+func TestDoRequest_RetriesPostWhenConnectionNeverOpened(t *testing.T) {
+	shortBackoff(t)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/apikey/exchange") {
+			_, _ = w.Write([]byte("test-token"))
+			return
+		}
+		calls.Add(1)
+		_, _ = w.Write([]byte(`"fw-1"`))
+	}))
+	c := newTestClient(t, srv)
+
+	// Close the listener so every attempt fails while dialling, then count the
+	// dials through a wrapping transport.
+	srv.Close()
+	var dials atomic.Int32
+	c.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		dials.Add(1)
+		return http.DefaultTransport.RoundTrip(r)
+	})
+
+	_, err := c.doRequest(context.Background(), http.MethodPost, "/api/v1/framework", map[string]string{})
+	if err == nil {
+		t.Fatal("expected an error, got none")
+	}
+	if errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("a refused connection proves the request was not sent: %v", err)
+	}
+	if got, want := dials.Load(), int32(maxRetries+1); got != want {
+		t.Errorf("POST attempted %d times, want %d", got, want)
+	}
+	if calls.Load() != 0 {
+		t.Errorf("server unexpectedly handled %d requests", calls.Load())
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Every create that recovers by lookup after a server error must not do so
+// after an unknown outcome: the POST is sent once and nothing is looked up.
+func TestCreate_UnknownOutcomeIsNotRecoveredByLookup(t *testing.T) {
+	shortBackoff(t)
+	creates := map[string]func(*AnecdotesClient) error{
+		"CreateFramework": func(c *AnecdotesClient) error {
+			_, err := c.CreateFramework(context.Background(), &FrameworkCreateRequest{FrameworkName: "tf-fw"})
+			return err
+		},
+		"CreateControlCategory": func(c *AnecdotesClient) error {
+			_, err := c.CreateControlCategory(context.Background(), &ControlCategoryCreateRequest{CategoryName: "tf-cat", FrameworkID: "fw-1"})
+			return err
+		},
+		"CreateRequirement": func(c *AnecdotesClient) error {
+			_, _, err := c.CreateRequirement(context.Background(), &RequirementCreateRequest{RequirementDescription: "tf-req"})
+			return err
+		},
+		"CreateRole": func(c *AnecdotesClient) error {
+			_, err := c.CreateRole(context.Background(), &RoleCreateRequest{Name: "tf-role"})
+			return err
+		},
+		"CreateSamlConfiguration": func(c *AnecdotesClient) error {
+			_, err := c.CreateSamlConfiguration(context.Background(), &SamlCreateRequest{DisplayName: "tf-saml"})
+			return err
+		},
+	}
+	for name, create := range creates {
+		t.Run(name, func(t *testing.T) {
+			var posts, others atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/apikey/exchange"):
+					_, _ = w.Write([]byte("test-token"))
+				case r.Method == http.MethodPost:
+					_, _ = io.Copy(io.Discard, r.Body)
+					posts.Add(1)
+					conn, _, _ := w.(http.Hijacker).Hijack()
+					_ = conn.Close()
+				default:
+					others.Add(1)
+					_, _ = w.Write([]byte(`[]`))
+				}
+			}))
+			t.Cleanup(srv.Close)
+			c := newTestClient(t, srv)
+
+			err := create(c)
+			if !errors.Is(err, ErrOutcomeUnknown) {
+				t.Errorf("expected ErrOutcomeUnknown, got: %v", err)
+			}
+			if posts.Load() != 1 {
+				t.Errorf("create POST sent %d times, want 1", posts.Load())
+			}
+			if others.Load() != 0 {
+				t.Errorf("%d lookup requests after the unknown outcome, want 0", others.Load())
+			}
+		})
+	}
+}

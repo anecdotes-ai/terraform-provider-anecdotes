@@ -314,3 +314,29 @@ func StatusCode(err error) int {
 	}
 	return apiErr.StatusCode
 }
+
+// ErrOutcomeUnknown matches an OutcomeUnknownError with errors.Is.
+var ErrOutcomeUnknown = errors.New("request outcome unknown")
+
+// OutcomeUnknownError reports a non-idempotent request (POST, PATCH) whose
+// connection failed after the request was sent, so the server may or may not
+// have applied it. The client does not re-send it: a second create would
+// either duplicate the object or fail on a uniqueness check while the first
+// object is left outside Terraform state.
+type OutcomeUnknownError struct {
+	Method string
+	Path   string
+	Err    error
+}
+
+func (e *OutcomeUnknownError) Error() string {
+	return fmt.Sprintf("%s %s: the connection failed after the request was sent, so it may have been applied "+
+		"(%v). It was not sent again, to avoid applying it twice. Check whether the change was made in "+
+		"Anecdotes: for a create, import the object if it exists or delete it, then run Terraform again",
+		e.Method, e.Path, e.Err)
+}
+
+func (e *OutcomeUnknownError) Unwrap() error { return e.Err }
+
+// Is lets errors.Is(err, ErrOutcomeUnknown) match.
+func (e *OutcomeUnknownError) Is(target error) bool { return target == ErrOutcomeUnknown }
