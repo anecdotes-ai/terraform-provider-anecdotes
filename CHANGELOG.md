@@ -39,6 +39,13 @@ the major version.
   evidence and whether it is excluded. Use it to build import IDs for
   `anecdotes_mapping_requirement_evidence_scope`.
 
+### Security
+
+- Build with Go 1.26.12 and `golang.org/x/net` v0.64.0. Go 1.26.12 fixes known
+  vulnerabilities in `net/http` that `govulncheck` reported as reachable from
+  the provider, and `golang.org/x/net` v0.64.0 fixes the related issues in that
+  module.
+
 ## [1.3.0] - 2026-11-17
 
 ### Added
