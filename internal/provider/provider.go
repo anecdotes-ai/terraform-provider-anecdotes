@@ -131,7 +131,7 @@ Every request the provider sends carries a ` + "`User-Agent`" + ` header identif
 provider version, the Terraform CLI version, and the Go runtime/platform, for example:
 
 ` + "```" + `
-terraform-provider-anecdotes/1.3.0 (+https://github.com/anecdotes-ai/terraform-provider-anecdotes) Terraform/1.9.0 go1.26.11 darwin/arm64
+terraform-provider-anecdotes/1.4.0 (+https://github.com/anecdotes-ai/terraform-provider-anecdotes) Terraform/1.9.0 go1.26.12 darwin/arm64
 ` + "```" + `
 
 This carries no credential or customer-identifying data — it only helps Anecdotes support
