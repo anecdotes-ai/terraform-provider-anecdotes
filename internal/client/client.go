@@ -12,13 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -219,15 +220,6 @@ func isIdempotent(method string) bool {
 	return method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete || method == http.MethodHead
 }
 
-// requestNeverSent reports whether a transport error proves the request did
-// not reach the server: the connection could not be opened (refused, DNS
-// failure, dial timeout), so nothing was written. Any later failure (a reset,
-// a closed connection, a response timeout) may come after the server acted.
-func requestNeverSent(err error) bool {
-	var opErr *net.OpError
-	return errors.As(err, &opErr) && opErr.Op == "dial"
-}
-
 // maxRetries is the number of retry attempts for retryable errors.
 const maxRetries = 3
 
@@ -284,15 +276,16 @@ func sleepFor(ctx context.Context, d time.Duration) error {
 
 // doRequest performs an authenticated HTTP request.
 // It treats 2xx and 304 (Not Modified) as success. A non-idempotent request
-// (POST, PATCH) is not re-sent after a transport error unless the connection
-// was never opened; see doSafeToResendRequest for a POST that is a read.
+// (POST, PATCH) is not re-sent after a transport error unless no connection
+// was ready to carry it; see doSafeToResendRequest for a POST that is a read.
 func (c *AnecdotesClient) doRequest(ctx context.Context, method, path string, body interface{}) ([]byte, error) {
 	return c.send(ctx, method, path, body, isIdempotent(method))
 }
 
 // doSafeToResendRequest is doRequest for a POST that may be sent twice without
 // harm, such as a read or a delete that the API exposes as POST. It is
-// re-sent after any transport error, like an idempotent method.
+// re-sent when the connection fails before a response arrives, like an
+// idempotent method.
 func (c *AnecdotesClient) doSafeToResendRequest(ctx context.Context, method, path string, body interface{}) ([]byte, error) {
 	return c.send(ctx, method, path, body, true)
 }
@@ -321,7 +314,14 @@ func (c *AnecdotesClient) send(ctx context.Context, method, path string, body in
 			reqBody = bytes.NewReader(jsonBody)
 		}
 
-		req, err := http.NewRequestWithContext(ctx, method, c.apiURL+path, reqBody)
+		// GotConn fires once a connection is ready for the request, after any
+		// proxy and TLS setup. If it never fires, nothing was written, so the
+		// server cannot have acted on the request.
+		var gotConn atomic.Bool
+		traceCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			GotConn: func(httptrace.GotConnInfo) { gotConn.Store(true) },
+		})
+		req, err := http.NewRequestWithContext(traceCtx, method, c.apiURL+path, reqBody)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create request: %w", err)
 		}
@@ -340,7 +340,7 @@ func (c *AnecdotesClient) send(ctx context.Context, method, path string, body in
 			// failed. Sending a create again would then duplicate the object or
 			// fail on a uniqueness check, leaving the first one outside Terraform
 			// state, so report the unknown outcome instead.
-			if !safeToResend && !requestNeverSent(err) {
+			if !safeToResend && gotConn.Load() {
 				return nil, &OutcomeUnknownError{Method: method, Path: path, Err: err}
 			}
 			if attempt < maxRetries {

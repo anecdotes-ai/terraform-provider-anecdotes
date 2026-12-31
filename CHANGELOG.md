@@ -30,9 +30,9 @@ the major version.
   reset connection. The first request may already have been applied, so a
   second create could fail with "name already exists" and leave the object it
   created outside Terraform state. The provider now reports that the outcome
-  is unknown and asks you to check for the object and import it. A request
-  whose connection could not be opened at all is still retried, as are reads,
-  PUT and DELETE.
+  is unknown and what to do next: for a create, check for the object and import
+  or delete it. A request whose connection could not be opened at all is still
+  retried, as are reads, PUT and DELETE.
 
 ## [1.4.0] - 2026-12-15
 

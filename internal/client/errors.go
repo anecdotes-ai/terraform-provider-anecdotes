@@ -330,10 +330,13 @@ type OutcomeUnknownError struct {
 }
 
 func (e *OutcomeUnknownError) Error() string {
+	advice := "Run Terraform again to compare the object with your configuration"
+	if e.Method == http.MethodPost {
+		advice = "Check whether the object exists in Anecdotes: if it does, import it or delete it, then run Terraform again"
+	}
 	return fmt.Sprintf("%s %s: the connection failed after the request was sent, so it may have been applied "+
-		"(%v). It was not sent again, to avoid applying it twice. Check whether the change was made in "+
-		"Anecdotes: for a create, import the object if it exists or delete it, then run Terraform again",
-		e.Method, e.Path, e.Err)
+		"(%v). It was not sent again, to avoid applying it twice. %s",
+		e.Method, e.Path, e.Err, advice)
 }
 
 func (e *OutcomeUnknownError) Unwrap() error { return e.Err }

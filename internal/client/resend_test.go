@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -268,5 +270,121 @@ func TestDoRequest_TruncatedResponseBody(t *testing.T) {
 				t.Errorf("server handled the request %d times, want 1", got)
 			}
 		})
+	}
+}
+
+// A connection can also fail before the request is written: at the proxy, or
+// during the TLS handshake. The server never saw the request, so a create is
+// retried and is not reported as possibly applied.
+func TestDoRequest_RetriesPostWhenConnectionSetupFails(t *testing.T) {
+	shortBackoff(t)
+	closedServer := httptest.NewServer(http.NotFoundHandler())
+	closedServer.Close()
+	refusingProxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(refusingProxy.Close)
+
+	// Accepts connections and closes them, so the TLS handshake never completes.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+
+	proxyVia := func(raw string) *http.Transport {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &http.Transport{Proxy: http.ProxyURL(u)}
+	}
+	cases := map[string]struct {
+		apiURL    string
+		transport *http.Transport
+	}{
+		"proxy unreachable":     {"https://api.example.com", proxyVia(closedServer.URL)},
+		"proxy refuses CONNECT": {"https://api.example.com", proxyVia(refusingProxy.URL)},
+		"TLS handshake cut off": {"https://" + ln.Addr().String(), &http.Transport{}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var handled, attempts atomic.Int32
+			c := newTestClient(t, dropAfterHandlingServer(t, &handled))
+			c.apiURL = tc.apiURL
+			c.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				attempts.Add(1)
+				return tc.transport.RoundTrip(r)
+			})
+
+			_, err := c.doRequest(context.Background(), http.MethodPost, "/api/v1/framework", nil)
+			if err == nil {
+				t.Fatal("expected an error, got none")
+			}
+			if errors.Is(err, ErrOutcomeUnknown) {
+				t.Errorf("the request was never sent, but the outcome is reported as unknown: %v", err)
+			}
+			if got, want := attempts.Load(), int32(maxRetries+1); got != want {
+				t.Errorf("POST attempted %d times, want %d", got, want)
+			}
+		})
+	}
+}
+
+// Cancelling before the request is sent is a plain cancellation. Cancelling
+// while waiting for the response leaves the outcome unknown.
+func TestDoRequest_CancelledPost(t *testing.T) {
+	shortBackoff(t)
+	received := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/apikey/exchange") {
+			_, _ = w.Write([]byte("test-token"))
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		close(received)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	c := newTestClient(t, srv)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := c.doRequest(ctx, http.MethodPost, "/api/v1/framework", nil)
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("cancelled before sending: want a plain cancellation, got: %v", err)
+	}
+
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-received
+		cancel()
+	}()
+	_, err = c.doRequest(ctx, http.MethodPost, "/api/v1/framework", nil)
+	if !errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("cancelled while waiting for the response: want ErrOutcomeUnknown, got: %v", err)
+	}
+}
+
+// Only a create can leave an object outside state, so only a POST suggests
+// importing one.
+func TestOutcomeUnknownError_AdviceMatchesMethod(t *testing.T) {
+	post := (&OutcomeUnknownError{Method: http.MethodPost, Path: "/x", Err: io.EOF}).Error()
+	if !strings.Contains(post, "import") {
+		t.Errorf("a create should suggest importing the object: %s", post)
+	}
+	patch := (&OutcomeUnknownError{Method: http.MethodPatch, Path: "/x", Err: io.EOF}).Error()
+	if strings.Contains(patch, "import") {
+		t.Errorf("an update should not suggest importing the object: %s", patch)
 	}
 }
