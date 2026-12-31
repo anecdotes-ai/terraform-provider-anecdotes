@@ -13,11 +13,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -209,8 +211,13 @@ func isRetryable(method string, statusCode int) bool {
 	if statusCode == 429 {
 		return true
 	}
-	idempotent := method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete || method == http.MethodHead
-	return idempotent && (statusCode == 500 || statusCode == 502 || statusCode == 503)
+	return isIdempotent(method) && (statusCode == 500 || statusCode == 502 || statusCode == 503)
+}
+
+// isIdempotent reports whether sending method twice has the same effect as
+// sending it once.
+func isIdempotent(method string) bool {
+	return method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete || method == http.MethodHead
 }
 
 // maxRetries is the number of retry attempts for retryable errors.
@@ -268,8 +275,24 @@ func sleepFor(ctx context.Context, d time.Duration) error {
 }
 
 // doRequest performs an authenticated HTTP request.
-// It treats 2xx and 304 (Not Modified) as success.
+// It treats 2xx and 304 (Not Modified) as success. A non-idempotent request
+// (POST, PATCH) is not re-sent after a transport error unless no connection
+// was ready to carry it; see doSafeToResendRequest for a POST that is a read.
 func (c *AnecdotesClient) doRequest(ctx context.Context, method, path string, body interface{}) ([]byte, error) {
+	return c.send(ctx, method, path, body, isIdempotent(method))
+}
+
+// doSafeToResendRequest is doRequest for a POST that may be sent twice without
+// harm, such as a read or a delete that the API exposes as POST. It is
+// re-sent when the connection fails before a response arrives, like an
+// idempotent method.
+func (c *AnecdotesClient) doSafeToResendRequest(ctx context.Context, method, path string, body interface{}) ([]byte, error) {
+	return c.send(ctx, method, path, body, true)
+}
+
+// send performs the request. safeToResend says whether the request may be
+// sent again after a transport error that happened once it was on the wire.
+func (c *AnecdotesClient) send(ctx context.Context, method, path string, body interface{}, safeToResend bool) ([]byte, error) {
 	token, err := c.getToken(ctx)
 	if err != nil {
 		return nil, err
@@ -291,7 +314,14 @@ func (c *AnecdotesClient) doRequest(ctx context.Context, method, path string, bo
 			reqBody = bytes.NewReader(jsonBody)
 		}
 
-		req, err := http.NewRequestWithContext(ctx, method, c.apiURL+path, reqBody)
+		// GotConn fires once a connection is ready for the request, after any
+		// proxy and TLS setup. If it never fires, nothing was written, so the
+		// server cannot have acted on the request.
+		var gotConn atomic.Bool
+		traceCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			GotConn: func(httptrace.GotConnInfo) { gotConn.Store(true) },
+		})
+		req, err := http.NewRequestWithContext(traceCtx, method, c.apiURL+path, reqBody)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create request: %w", err)
 		}
@@ -306,6 +336,13 @@ func (c *AnecdotesClient) doRequest(ctx context.Context, method, path string, bo
 			if errors.Is(err, errRedirectRefused) {
 				return nil, lastErr
 			}
+			// The server may have acted on the request before the connection
+			// failed. Sending a create again would then duplicate the object or
+			// fail on a uniqueness check, leaving the first one outside Terraform
+			// state, so report the unknown outcome instead.
+			if !safeToResend && gotConn.Load() {
+				return nil, &OutcomeUnknownError{Method: method, Path: path, Err: err}
+			}
 			if attempt < maxRetries {
 				if serr := sleepFor(ctx, time.Duration(attempt+1)*retryBackoffBase); serr != nil {
 					return nil, serr
@@ -318,7 +355,14 @@ func (c *AnecdotesClient) doRequest(ctx context.Context, method, path string, bo
 		respBody, err := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		if err != nil {
-			return nil, fmt.Errorf("failed to read response body: %w", err)
+			readErr := fmt.Errorf("failed to read response body: %w", err)
+			// The response was lost part-way. Unless its status is a 4xx, which
+			// shows the request was refused, the change may have been applied.
+			refused := resp.StatusCode >= 400 && resp.StatusCode < 500
+			if !safeToResend && !refused {
+				return nil, &OutcomeUnknownError{Method: method, Path: path, Err: readErr}
+			}
+			return nil, readErr
 		}
 
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 || resp.StatusCode == 304 {
@@ -589,7 +633,7 @@ func (c *AnecdotesClient) GetControl(ctx context.Context, frameworkID, controlID
 	body := map[string][]string{
 		"controls_ids": {controlID},
 	}
-	respBody, err := c.doRequest(ctx, "POST", "/controls/control/read", body)
+	respBody, err := c.doSafeToResendRequest(ctx, "POST", "/controls/control/read", body)
 	if err != nil {
 		return nil, err
 	}
@@ -898,7 +942,7 @@ func (c *AnecdotesClient) UpdateRequirementView(ctx context.Context, requirement
 // or could not be removed, so which one is confirmed by reading it back rather
 // than reporting a success that did not happen.
 func (c *AnecdotesClient) DeleteRequirement(ctx context.Context, requirementID string) error {
-	respBody, err := c.doRequest(ctx, "POST", "/api/v1/requirement/delete", []string{requirementID})
+	respBody, err := c.doSafeToResendRequest(ctx, "POST", "/api/v1/requirement/delete", []string{requirementID})
 	if err != nil {
 		return err
 	}
@@ -1462,7 +1506,7 @@ func (c *AnecdotesClient) RemoveRequirementEvidenceScope(ctx context.Context, re
 
 // GetControlMaturityLevel reads the maturity level from a control.
 func (c *AnecdotesClient) GetControlMaturityLevel(ctx context.Context, controlID string) (string, error) {
-	respBody, err := c.doRequest(ctx, "POST", "/controls/control/read", map[string][]string{
+	respBody, err := c.doSafeToResendRequest(ctx, "POST", "/controls/control/read", map[string][]string{
 		"controls_ids": {controlID},
 	})
 	if err != nil {

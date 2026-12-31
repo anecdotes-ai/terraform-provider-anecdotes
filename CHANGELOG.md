@@ -21,6 +21,19 @@ the major version.
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- A create or update (POST or PATCH) is no longer sent a second time when the
+  connection fails after the request was sent, for example on a timeout or a
+  reset connection. The first request may already have been applied, so a
+  second create could fail with "name already exists" and leave the object it
+  created outside Terraform state. The provider now reports that the outcome
+  is unknown and what to do next: for a create, check for the object and import
+  or delete it. A request whose connection could not be opened at all is still
+  retried, as are reads, PUT and DELETE.
+
 ## [1.4.0] - 2026-12-15
 
 ### Added
