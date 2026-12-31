@@ -355,7 +355,14 @@ func (c *AnecdotesClient) send(ctx context.Context, method, path string, body in
 		respBody, err := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		if err != nil {
-			return nil, fmt.Errorf("failed to read response body: %w", err)
+			readErr := fmt.Errorf("failed to read response body: %w", err)
+			// The response was lost part-way. Unless its status is a 4xx, which
+			// shows the request was refused, the change may have been applied.
+			refused := resp.StatusCode >= 400 && resp.StatusCode < 500
+			if !safeToResend && !refused {
+				return nil, &OutcomeUnknownError{Method: method, Path: path, Err: readErr}
+			}
+			return nil, readErr
 		}
 
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 || resp.StatusCode == 304 {

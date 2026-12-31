@@ -219,3 +219,54 @@ func TestCreate_UnknownOutcomeIsNotRecoveredByLookup(t *testing.T) {
 		})
 	}
 }
+
+// The response can also be lost after its headers arrive. The create was then
+// most likely applied, so it is reported as an unknown outcome too. A 4xx is
+// the exception: the status alone shows the server refused the request.
+func TestDoRequest_TruncatedResponseBody(t *testing.T) {
+	shortBackoff(t)
+	cases := map[string]struct {
+		method      string
+		status      string
+		wantUnknown bool
+	}{
+		"POST 200":  {http.MethodPost, "200 OK", true},
+		"PATCH 200": {http.MethodPatch, "200 OK", true},
+		"POST 500":  {http.MethodPost, "500 Internal Server Error", true},
+		"POST 409":  {http.MethodPost, "409 Conflict", false},
+		"GET 200":   {http.MethodGet, "200 OK", false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var handled atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/apikey/exchange") {
+					_, _ = w.Write([]byte("test-token"))
+					return
+				}
+				_, _ = io.Copy(io.Discard, r.Body)
+				handled.Add(1)
+				conn, _, err := w.(http.Hijacker).Hijack()
+				if err != nil {
+					t.Errorf("hijack: %v", err)
+					return
+				}
+				_, _ = io.WriteString(conn, "HTTP/1.1 "+tc.status+"\r\nContent-Length: 100\r\n\r\n\"fw")
+				_ = conn.Close()
+			}))
+			t.Cleanup(srv.Close)
+			c := newTestClient(t, srv)
+
+			_, err := c.doRequest(context.Background(), tc.method, "/api/v1/framework", nil)
+			if err == nil {
+				t.Fatal("expected an error, got none")
+			}
+			if got := errors.Is(err, ErrOutcomeUnknown); got != tc.wantUnknown {
+				t.Errorf("ErrOutcomeUnknown = %v, want %v: %v", got, tc.wantUnknown, err)
+			}
+			if got := handled.Load(); got != 1 {
+				t.Errorf("server handled the request %d times, want 1", got)
+			}
+		})
+	}
+}
